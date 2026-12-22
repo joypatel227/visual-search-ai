@@ -3,8 +3,9 @@
 | Phase | Scope | Status |
 | ----- | ----- | ------ |
 | 01 | Local project foundation | Completed |
-| 02 | Dataset preparation and media processing | Completed (current) |
-| 03 | Multimodal models and embedding engine | Pending approval |
+| 02 | Dataset preparation and media processing | Completed |
+| 03 | Multimodal models and embedding engine | Completed (current) |
+| 04 | FAISS indexing and semantic search | Pending approval |
 | 04 | FAISS indexing and semantic search | Planned |
 | 05 | Object-level retrieval | Planned |
 | 06 | Compositional image-text retrieval | Planned |

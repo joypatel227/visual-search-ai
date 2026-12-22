@@ -55,14 +55,17 @@
 
 ### `backend/app/modules/` & `backend/app/schemas/`
 - `schemas/common.py`: Uniform `SuccessResponse[T]` and `ErrorResponse` envelopes with UTC timestamps and `request_id`.
-- `schemas/system.py`, `schemas/media.py`, `schemas/datasets.py`: Typed payloads for health/system info, media assets, datasets, statistics, and processing jobs.
-- `modules/health.py`: `/health/live` and `/health/ready` probes.
-- `modules/system.py`: `/v1/system/info` returning safe application, hardware, and storage status.
+- `schemas/system.py`, `schemas/media.py`, `schemas/datasets.py`, `schemas/embeddings.py`: Typed payloads for health/system info, media assets, datasets, statistics, models, embeddings, similarity, and processing jobs.
+- `modules/health.py` & `modules/system.py`: `/health/live`, `/health/ready`, and `/v1/system/info`.
 - `modules/media/`: Validation (`validation.py`), streaming SHA-256 hashing (`hashing.py`), atomic local staging/cleanup (`storage_service.py`), repository & computed statistics (`repository.py`), ingestion/deduplication/deletion lifecycle (`service.py`), and `/v1/media/*` router (`router.py`).
+- `modules/embeddings/`: Model and embedding repository (`repository.py`), offline encoding/versioning/invalidation/similarity service (`service.py`), and `/v1/models*` + `/v1/embeddings/*` routers (`router.py`).
 - `modules/datasets_router.py` & `modules/jobs_router.py`: `/v1/datasets/*` and `/v1/processing/jobs/{job_id}` endpoints.
 
 ### `ml/` & `pipelines/`
 - `ml/preprocessing/`: Model-agnostic image verification, EXIF correction, RGB/RGBA handling, resizing, cropping, NumPy conversion, and thumbnail generation (Phase 02).
-- `pipelines/ingestion/`: Caption manifest validation (`manifests.py`), shared folder/manifest/integrity ingestion service (`dataset_service.py`), and local CLI (`cli.py`).
-- Remaining `ml/` and `pipelines/` subpackages remain architectural boundaries for Phases 03–10.
+- `ml/embeddings/`: Validated Float32 embedding math (`math.py`) and atomic `.npy` checksum storage (`storage.py`) (Phase 03).
+- `ml/encoders/`: Local model management (`model_manager.py`), abstract `MultimodalEncoder` contract (`base.py`), `CLIPMultimodalEncoder` (`clip_encoder.py`), and lazy `EncoderRegistry` (`registry.py`) (Phase 03).
+- `pipelines/ingestion/`: Caption manifest validation, shared folder/manifest/integrity ingestion service, and `vsa-ingest` CLI (Phase 02).
+- `pipelines/indexing/`: Bounded `BatchEmbeddingPipeline` (`embedding_pipeline.py`), semantic check & benchmark tools (`evaluation_tools.py`), and `vsa-embed` CLI (Phase 03).
+- Remaining `ml/` and `pipelines/` subpackages remain architectural boundaries for Phases 04–10.
 

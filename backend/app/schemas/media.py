@@ -81,4 +81,3 @@ class DeleteMediaData(BaseModel):
     media_id: str
     deleted_completely: bool
     detached_dataset_id: str | None = None
-

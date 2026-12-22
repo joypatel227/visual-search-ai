@@ -39,4 +39,3 @@ def get_processing_job(
         request_id=_request_id(request),
         data=serialize_job(job),
     )
-

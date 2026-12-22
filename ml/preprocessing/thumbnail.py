@@ -89,4 +89,3 @@ def generate_thumbnail(
             rgb_image.close()
         if decoded is not None:
             decoded.close()
-

@@ -16,4 +16,3 @@ def compute_sha256_file(file_path: Path, *, chunk_size: int = 1024 * 1024) -> st
                 break
             hasher.update(chunk)
     return hasher.hexdigest()
-

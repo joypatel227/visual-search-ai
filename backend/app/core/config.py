@@ -14,6 +14,7 @@ EnvironmentType = Literal["local", "development", "test", "production"]
 LogLevelType = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 DevicePreferenceType = Literal["auto", "cpu", "cuda", "mps"]
 ThumbnailFormatType = Literal["WEBP", "JPEG"]
+InferencePrecisionType = Literal["auto", "fp32", "fp16"]
 
 
 class Settings(BaseSettings):
@@ -173,7 +174,48 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("RGBA_BACKGROUND_COLOR", "rgba_background_color"),
     )
 
-    @field_validator("app_name", "app_version", "host")
+    # Multimodal AI engine & inference configuration (Phase 03)
+    default_model_id: str = Field(
+        default="openai/clip-vit-base-patch32",
+        validation_alias=AliasChoices("DEFAULT_MODEL_ID", "default_model_id"),
+    )
+    default_model_revision: str = Field(
+        default="3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+        validation_alias=AliasChoices("DEFAULT_MODEL_REVISION", "default_model_revision"),
+    )
+    inference_precision: InferencePrecisionType = Field(
+        default="auto",
+        validation_alias=AliasChoices("INFERENCE_PRECISION", "inference_precision"),
+    )
+    inference_batch_size: int = Field(
+        default=8,
+        ge=1,
+        le=256,
+        validation_alias=AliasChoices("INFERENCE_BATCH_SIZE", "inference_batch_size"),
+    )
+    max_text_inputs_per_request: int = Field(
+        default=32,
+        ge=1,
+        le=256,
+        validation_alias=AliasChoices(
+            "MAX_TEXT_INPUTS_PER_REQUEST",
+            "max_text_inputs_per_request",
+        ),
+    )
+    max_text_characters: int = Field(
+        default=2000,
+        ge=1,
+        le=10000,
+        validation_alias=AliasChoices("MAX_TEXT_CHARACTERS", "max_text_characters"),
+    )
+    allow_trust_remote_code: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("ALLOW_TRUST_REMOTE_CODE", "allow_trust_remote_code"),
+    )
+
+    @field_validator(
+        "app_name", "app_version", "host", "default_model_id", "default_model_revision"
+    )
     @classmethod
     def _validate_non_empty_str(cls, value: str) -> str:
         cleaned = value.strip()
@@ -181,7 +223,7 @@ class Settings(BaseSettings):
             raise ValueError("Configuration string value must not be empty.")
         return cleaned
 
-    @field_validator("environment", "device_preference", mode="before")
+    @field_validator("environment", "device_preference", "inference_precision", mode="before")
     @classmethod
     def _normalize_lower(cls, value: object) -> object:
         if isinstance(value, str):

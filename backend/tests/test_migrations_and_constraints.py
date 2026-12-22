@@ -11,12 +11,19 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from backend.app.core.storage import get_project_root
-from backend.app.database.models import Dataset, DatasetAsset, MediaAsset, MediaCaption
+from backend.app.database.models import (
+    Dataset,
+    DatasetAsset,
+    MediaAsset,
+    MediaCaption,
+    MediaEmbedding,
+    MLModel,
+)
 from backend.app.database.session import DatabaseManager
 
 
 def test_alembic_upgrade_downgrade_roundtrip(tmp_path: Path) -> None:
-    """Alembic migrations cleanly create, downgrade, and recreate all Phase 02 tables."""
+    """Alembic migrations cleanly create, downgrade, and recreate all tables."""
     db_file = tmp_path / "migrated.db"
     root = get_project_root()
     alembic_cfg = Config(str(root / "alembic.ini"))
@@ -33,6 +40,8 @@ def test_alembic_upgrade_downgrade_roundtrip(tmp_path: Path) -> None:
             "dataset_assets",
             "media_captions",
             "processing_jobs",
+            "ml_models",
+            "media_embeddings",
             "alembic_version",
         }.issubset(tables)
     finally:
@@ -43,7 +52,8 @@ def test_alembic_upgrade_downgrade_roundtrip(tmp_path: Path) -> None:
     try:
         tables_after_down = set(inspect(db.engine).get_table_names())
         assert "media_assets" not in tables_after_down
-        assert "datasets" not in tables_after_down
+        assert "ml_models" not in tables_after_down
+        assert "media_embeddings" not in tables_after_down
     finally:
         db.dispose()
 
@@ -123,6 +133,46 @@ def test_database_constraints_and_cascades(tmp_path: Path) -> None:
             assert session.query(DatasetAsset).count() == 0
             assert session.query(MediaCaption).count() == 0
             assert session.query(MediaAsset).count() == 1
+
+            # Verify MLModel and MediaEmbedding constraints & cascade delete on MediaAsset
+            asset_id = session.execute(text("SELECT id FROM media_assets")).scalar_one()
+            model = MLModel(
+                provider="huggingface",
+                model_identifier="openai/clip-vit-base-patch32",
+                model_revision="rev-test",
+                architecture="CLIPModel",
+                embedding_dimension=512,
+                model_artifact_reference="models/test",
+                model_configuration="{}",
+                preprocessing_fingerprint="a" * 64,
+                tokenizer_fingerprint="b" * 64,
+            )
+            session.add(model)
+            session.flush()
+            session.add(
+                MediaEmbedding(
+                    media_asset_id=asset_id,
+                    model_id=model.id,
+                    embedding_dimension=512,
+                    dtype="float32",
+                    normalized=True,
+                    relative_embedding_path="embeddings/m1/a1.npy",
+                    source_sha256_hash="0" * 64,
+                    embedding_checksum="1" * 64,
+                    preprocessing_fingerprint="a" * 64,
+                    processing_status="ready",
+                    inference_device="cpu",
+                    inference_precision="fp32",
+                )
+            )
+
+        with db.session_scope() as session:
+            assert session.query(MediaEmbedding).count() == 1
+            media_row = session.query(MediaAsset).one()
+            session.delete(media_row)
+
+        with db.session_scope() as session:
+            assert session.query(MediaEmbedding).count() == 0
+            assert session.query(MLModel).count() == 1
     finally:
         db.dispose()
-

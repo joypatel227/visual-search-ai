@@ -14,6 +14,7 @@ authors = [
 dependencies = [
     "alembic>=1.13.0",
     "fastapi>=0.115.0",
+    "huggingface-hub>=0.24.0",
     "numpy>=1.26.0",
     "pillow>=10.4.0",
     "psutil>=6.0.0",
@@ -21,7 +22,11 @@ dependencies = [
     "pydantic>=2.9.0",
     "python-dotenv>=1.0.1",
     "python-multipart>=0.0.12",
+    "safetensors>=0.4.3",
     "sqlalchemy>=2.0.35",
+    "tokenizers>=0.19.0",
+    "torch>=2.4.0",
+    "transformers>=4.45.0",
     "uvicorn>=0.30.0",
 ]
 
@@ -39,8 +44,6 @@ media = [
 ml = [
     "pandas>=2.2.0",
     "scikit-learn>=1.5.0",
-    "torch>=2.4.0",
-    "transformers>=4.45.0",
     "faiss-cpu>=1.8.0",
 ]
 eval = [
@@ -51,6 +54,7 @@ eval = [
 
 [project.scripts]
 vsa-ingest = "pipelines.ingestion.cli:main"
+vsa-embed = "pipelines.indexing.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

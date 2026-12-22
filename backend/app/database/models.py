@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -86,6 +87,11 @@ class MediaAsset(Base):
         passive_deletes=True,
     )
     captions: Mapped[list[MediaCaption]] = relationship(
+        back_populates="media_asset",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    embeddings: Mapped[list[MediaEmbedding]] = relationship(
         back_populates="media_asset",
         cascade="all, delete-orphan",
         passive_deletes=True,
@@ -232,3 +238,104 @@ class ProcessingJob(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MLModel(Base):
+    """Registered local multimodal model version and configuration provenance."""
+
+    __tablename__ = "ml_models"
+    __table_args__ = (
+        CheckConstraint("embedding_dimension > 0", name="embedding_dimension_positive"),
+        UniqueConstraint(
+            "provider",
+            "model_identifier",
+            "model_revision",
+            "preprocessing_fingerprint",
+            "tokenizer_fingerprint",
+            name="uq_ml_models_identity",
+        ),
+        Index("ix_ml_models_identifier_revision", "model_identifier", "model_revision"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False, default="huggingface")
+    model_identifier: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    model_revision: Mapped[str] = mapped_column(String(128), nullable=False)
+    architecture: Mapped[str] = mapped_column(String(128), nullable=False)
+    embedding_dimension: Mapped[int] = mapped_column(Integer, nullable=False)
+    model_artifact_reference: Mapped[str] = mapped_column(String(512), nullable=False)
+    model_configuration: Mapped[str] = mapped_column(Text, nullable=False)
+    preprocessing_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    tokenizer_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+
+    embeddings: Mapped[list[MediaEmbedding]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class MediaEmbedding(Base):
+    """Versioned embedding metadata pointing to a persisted Float32 NumPy .npy vector."""
+
+    __tablename__ = "media_embeddings"
+    __table_args__ = (
+        CheckConstraint("embedding_dimension > 0", name="embedding_dim_positive"),
+        CheckConstraint(
+            "processing_status IN ('pending', 'processing', 'ready', 'failed')",
+            name="valid_embedding_status",
+        ),
+        CheckConstraint(
+            "inference_precision IN ('fp32', 'fp16')",
+            name="valid_inference_precision",
+        ),
+        UniqueConstraint(
+            "media_asset_id",
+            "model_id",
+            name="uq_media_embeddings_asset_model",
+        ),
+        Index("ix_media_embeddings_model_status", "model_id", "processing_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
+    media_asset_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("media_assets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    model_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("ml_models.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    embedding_dimension: Mapped[int] = mapped_column(Integer, nullable=False)
+    dtype: Mapped[str] = mapped_column(String(16), nullable=False, default="float32")
+    normalized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    relative_embedding_path: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    source_sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    embedding_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    preprocessing_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    processing_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending", index=True
+    )
+    processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    inference_device: Mapped[str] = mapped_column(String(32), nullable=False)
+    inference_precision: Mapped[str] = mapped_column(String(16), nullable=False, default="fp32")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now, onupdate=_utc_now
+    )
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    media_asset: Mapped[MediaAsset] = relationship(back_populates="embeddings")
+    model: Mapped[MLModel] = relationship(back_populates="embeddings")

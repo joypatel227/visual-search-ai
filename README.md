@@ -4,7 +4,7 @@
 
 `visual-search-ai` is an end-to-end, research-driven multimodal retrieval system designed to run completely locally on a developer workstation without cloud infrastructure, hosted vector databases, external AI inference APIs, or container orchestration.
 
-> **Current Status:** Phase 02 — Dataset Preparation, Media Ingestion & Preprocessing (Implemented / Verified)
+> **Current Status:** Phase 03 — Multimodal AI Engine, Model Inference & Embedding Generation (Implemented / Verified)
 
 ## Project Objectives
 
@@ -16,14 +16,14 @@ Build a local multimodal retrieval platform capable of indexing and retrieving i
 - Timestamp-based semantic video search
 - Hybrid retrieval, cross-modal re-ranking, benchmarking, and domain fine-tuning
 
-Only **Phase 01 (Local Project Foundation)** and **Phase 02 (Dataset Preparation, Media Ingestion & Preprocessing)** are implemented right now.
+Phases **01 (Local Project Foundation)**, **02 (Dataset Preparation, Media Ingestion & Preprocessing)**, and **03 (Multimodal AI Engine, Model Inference & Embedding Generation)** are implemented and verified.
 
 ## Local Architecture Overview
 
-- **Backend (`backend/`)**: FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic migrations (SQLite with `PRAGMA foreign_keys = ON` and WAL mode), bound locally to `127.0.0.1:8000`.
+- **Backend (`backend/`)**: FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic migrations (`0002_phase03_models_and_embeddings`), bound locally to `127.0.0.1:8000`.
 - **Frontend (`frontend/`)**: Planned for Phase 12 using Next.js, TypeScript, and Tailwind CSS on `http://localhost:3000`.
-- **AI/ML Core (`ml/`)**: Image preprocessing and thumbnail generation (`ml/preprocessing/`) implemented in Phase 02; encoders, detection, retrieval, reranking, training, and evaluation planned for Phases 03–10.
-- **Pipelines (`pipelines/`)**: Local folder and caption manifest dataset ingestion (`pipelines/ingestion/` + `vsa-ingest` CLI) implemented in Phase 02; indexing and video pipelines planned for Phases 04 & 07.
+- **AI/ML Core (`ml/`)**: Preprocessing & thumbnails (`ml/preprocessing/`), Float32 embedding math & `.npy` storage (`ml/embeddings/`), and local `CLIPModel` ViT-B/32 encoder & model manager (`ml/encoders/`).
+- **Pipelines (`pipelines/`)**: Dataset ingestion (`pipelines/ingestion/`, `vsa-ingest` CLI) and bounded batch embedding generation, benchmarks, semantic alignment checks, and integrity verification (`pipelines/indexing/`, `vsa-embed` CLI).
 - **Storage (`storage/`, `datasets/`)**: Cross-platform `pathlib` resolution with automatic directory initialization and `.gitignore` exclusions for datasets, media, SQLite databases, model weights, embeddings, and FAISS indexes.
 
 ## Repository Structure
@@ -82,13 +82,14 @@ This repository uses the workstation's **global Python environment** (no virtual
    - Readiness: `http://127.0.0.1:8000/health/ready`
    - System Info: `http://127.0.0.1:8000/v1/system/info`
    - Media & Datasets API: `/v1/media/*`, `/v1/datasets/*`, `/v1/processing/jobs/*`
+   - Models & Embeddings API: `/v1/models*`, `/v1/embeddings/*`
    - OpenAPI Docs: `http://127.0.0.1:8000/docs`
 
-## Known Limitations (Phase 02)
+## Known Limitations (Phase 03)
 
-- Model inference, CLIP/SigLIP embeddings, FAISS vector indexing, object detection, semantic search, video processing, and frontend UI belong to Phases 03–12.
-- System Python is **3.13.7** (roadmap originally targeted 3.11) and global PyTorch (`2.13.0+cpu`) is currently CPU-only despite an onboard **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM)**.
-- Local disk space (`~0.94 GB` free on `C:\`, `~10.02 GB` free on `D:\`) and available RAM (`~2.73 GB` free of `15.70 GB`) require keeping development datasets bounded before later phases.
+- FAISS vector indexing, full-dataset ranked retrieval, object detection, compositional search, video processing, fine-tuning, and frontend UI belong to Phases 04–12.
+- System Python is **3.13.7** and global PyTorch (`2.13.0+cpu`) is CPU-only despite the onboard **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM)**; CLIP inference currently executes on CPU in FP32.
+- `C:\` free space (`~0.91 GB`) and host commit headroom (`~2.67 GB` free) require single-process model execution and keeping HF caches strictly inside `storage/models/.hf_cache` on `D:\`.
 
 ## Documentation
 
@@ -98,5 +99,9 @@ This repository uses the workstation's **global Python environment** (no virtual
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [Media Pipeline](docs/MEDIA_PIPELINE.md)
 - [Dataset Format](docs/DATASET_FORMAT.md)
+- [Multimodal Engine](docs/MULTIMODAL_ENGINE.md)
+- [Model Management](docs/MODEL_MANAGEMENT.md)
+- [Embedding Architecture](docs/EMBEDDING_ARCHITECTURE.md)
+- [Inference Benchmarks](docs/INFERENCE_BENCHMARKS.md)
 - [Engineering Journal](docs/ENGINEERING_JOURNAL.md)
 - [Architectural Decisions](docs/DECISIONS.md)

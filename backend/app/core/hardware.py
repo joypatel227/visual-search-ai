@@ -334,3 +334,132 @@ def resolve_torch_device(device_preference: str = "auto") -> Any:
     if mps_backend is not None and mps_backend.is_available():
         return torch.device("mps")
     return torch.device("cpu")
+
+
+@dataclass(frozen=True)
+class InferenceDeviceSelection:
+    """Resolved PyTorch inference device, dtype precision, and recorded decisions."""
+
+    requested_device: str
+    selected_device: str
+    requested_precision: str
+    selected_precision: str
+    physical_gpu_detected: bool
+    torch_cuda_supported: bool
+    torch_cuda_available: bool
+    gpu_memory_total_mb: int | None = None
+    gpu_memory_free_mb: int | None = None
+    decision_notes: list[str] = field(default_factory=list)
+
+
+def resolve_inference_execution(
+    device_preference: str = "auto",
+    precision_preference: str = "auto",
+    *,
+    strict_device: bool = False,
+    strict_precision: bool = True,
+) -> InferenceDeviceSelection:
+    """Resolve PyTorch runtime device and precision with explicit decision tracking.
+
+    Distinguishes physical GPU presence from ``torch.cuda.is_available()``, uses FP32
+    as the CPU baseline, and permits FP16 only on CUDA when explicitly supported.
+    """
+    torch = importlib.import_module("torch")
+    req_dev = device_preference.strip().lower()
+    req_prec = precision_preference.strip().lower()
+    if req_dev not in {"auto", "cpu", "cuda", "mps"}:
+        raise ValueError(f"Unsupported device preference: {device_preference}")
+    if req_prec not in {"auto", "fp32", "fp16"}:
+        raise ValueError(f"Unsupported inference precision: {precision_preference}")
+
+    gpus = _detect_nvidia_gpus()
+    physical_gpu = len(gpus) > 0
+    torch_cuda_built = bool(getattr(torch.version, "cuda", None))
+    cuda_avail = bool(torch.cuda.is_available())
+    mps_backend = getattr(torch.backends, "mps", None)
+    mps_avail = bool(mps_backend is not None and mps_backend.is_available())
+
+    notes: list[str] = []
+    gpu_total_mb = gpus[0].memory_total_mb if gpus else None
+    gpu_free_mb = gpus[0].memory_free_mb if gpus else None
+
+    if cuda_avail:
+        try:
+            free_bytes, total_bytes = torch.cuda.mem_get_info()
+            gpu_free_mb = int(free_bytes // (1024 * 1024))
+            gpu_total_mb = int(total_bytes // (1024 * 1024))
+        except Exception:
+            pass
+
+    if req_dev == "cpu":
+        selected_dev = "cpu"
+        notes.append("Inference device explicitly set to CPU.")
+    elif req_dev == "cuda":
+        if cuda_avail:
+            selected_dev = "cuda"
+        else:
+            msg = (
+                "CUDA requested, but torch.cuda.is_available() is False "
+                f"(physical_gpu={physical_gpu}, torch_cuda_built={torch_cuda_built})."
+            )
+            if strict_device:
+                raise ValueError(msg)
+            selected_dev = "cpu"
+            notes.append(f"{msg} Falling back to CPU.")
+    elif req_dev == "mps":
+        if mps_avail:
+            selected_dev = "mps"
+        else:
+            msg = "MPS requested, but Apple Silicon MPS is unavailable."
+            if strict_device:
+                raise ValueError(msg)
+            selected_dev = "cpu"
+            notes.append(f"{msg} Falling back to CPU.")
+    else:  # auto
+        if cuda_avail:
+            selected_dev = "cuda"
+            notes.append("CUDA runtime available; selecting GPU.")
+        elif mps_avail:
+            selected_dev = "mps"
+            notes.append("Apple Silicon MPS available; selecting MPS.")
+        else:
+            selected_dev = "cpu"
+            if physical_gpu and not torch_cuda_built:
+                notes.append(
+                    "Physical NVIDIA GPU detected, but installed PyTorch is CPU-only; "
+                    "selecting CPU."
+                )
+            else:
+                notes.append("No supported PyTorch accelerator available; selecting CPU.")
+
+    if req_prec == "auto":
+        selected_prec = "fp32"
+        if selected_dev == "cpu":
+            notes.append("Using FP32 baseline precision on CPU.")
+        else:
+            notes.append("Auto precision selected FP32 baseline on accelerator.")
+    elif req_prec == "fp32":
+        selected_prec = "fp32"
+    else:  # fp16
+        if selected_dev == "cuda" and cuda_avail:
+            selected_prec = "fp16"
+            notes.append("FP16 enabled on CUDA device.")
+        else:
+            msg = f"FP16 precision is unsupported on selected device '{selected_dev}'."
+            if strict_precision:
+                raise ValueError(msg)
+            selected_prec = "fp32"
+            notes.append(f"{msg} Falling back to FP32.")
+
+    return InferenceDeviceSelection(
+        requested_device=req_dev,
+        selected_device=selected_dev,
+        requested_precision=req_prec,
+        selected_precision=selected_prec,
+        physical_gpu_detected=physical_gpu,
+        torch_cuda_supported=torch_cuda_built,
+        torch_cuda_available=cuda_avail,
+        gpu_memory_total_mb=gpu_total_mb,
+        gpu_memory_free_mb=gpu_free_mb,
+        decision_notes=notes,
+    )

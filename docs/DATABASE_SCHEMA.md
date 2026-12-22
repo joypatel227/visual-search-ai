@@ -33,6 +33,16 @@
 | dataset_asset_id (FK, nullable, CASCADE)      |     | item counters         |
 | caption, language, source                     |     | error_summary         |
 +-----------------------------------------------+     +-----------------------+
+
++------------------+       1:N       +-------------------+       N:1       +----------------+
+|   media_assets   |◄────────────────|  media_embeddings |────────────────►|   ml_models    |
++------------------+                 +-------------------+                 +----------------+
+| id (PK, UUID)    |                 | id (PK, UUID)     |                 | id (PK, UUID)  |
+| sha256_hash (UQ) |                 | model_id (FK)     |                 | model_id/rev   |
++------------------+                 | relative_emb_path |                 | preproc_fp     |
+                                     | emb_checksum      |                 | tokenizer_fp   |
+                                     | source_sha256     |                 +----------------+
+                                     +-------------------+
 ```
 
 ## 3. Table Definitions
@@ -53,7 +63,13 @@ Links `datasets` and `media_assets` with `ON DELETE CASCADE`, `external_sample_i
 Stores one or more captions per image (`media_asset_id` FK CASCADE, optional `dataset_asset_id` FK CASCADE), enforcing non-empty trimmed captions via check constraint.
 
 ### `processing_jobs`
-Records bounded folder ingestion, manifest ingestion, and integrity verification jobs (`job_type`, `status`, `total_items`, `processed_items`, `successful_items`, `failed_items`, `skipped_items`, `error_summary`, timestamps).
+Records bounded folder ingestion, manifest ingestion, integrity verification, and batch embedding jobs (`job_type`, `status`, `total_items`, `processed_items`, `successful_items`, `failed_items`, `skipped_items`, `error_summary`, timestamps).
+
+### `ml_models` (Phase 03, Revision `0002_phase03_models_and_embeddings`)
+Registers local model identities (`provider`, `model_identifier`, `model_revision`, `architecture`, `embedding_dimension`, `model_artifact_reference`, `model_configuration`, `preprocessing_fingerprint`, `tokenizer_fingerprint`) with uniqueness across `(provider, model_identifier, model_revision, preprocessing_fingerprint, tokenizer_fingerprint)`.
+
+### `media_embeddings` (Phase 03, Revision `0002_phase03_models_and_embeddings`)
+Stores versioned embedding metadata pointing to Float32 `.npy` files under `storage/embeddings/` (`media_asset_id` FK CASCADE, `model_id` FK CASCADE, `embedding_dimension`, `dtype`, `normalized`, `relative_embedding_path`, `source_sha256_hash`, `embedding_checksum`, `preprocessing_fingerprint`, `processing_status`, `processing_error`, `inference_device`, `inference_precision`, `generated_at`) with uniqueness on `(media_asset_id, model_id)`.
 
 ## 4. Migration Commands
 

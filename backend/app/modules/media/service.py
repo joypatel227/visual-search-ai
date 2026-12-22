@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +20,7 @@ from backend.app.core.exceptions import (
     ValidationAppError,
 )
 from backend.app.core.storage import StoragePaths
-from backend.app.database.models import MediaAsset
+from backend.app.database.models import MediaAsset, MediaEmbedding
 from backend.app.modules.media.repository import MediaRepository
 from backend.app.modules.media.storage_service import (
     AsyncReadableUpload,
@@ -460,9 +461,20 @@ class MediaService:
 
         rel_storage = asset.relative_storage_path
         rel_thumb = asset.thumbnail_path
+        embedding_paths = list(
+            self.session.execute(
+                select(MediaEmbedding.relative_embedding_path).where(
+                    MediaEmbedding.media_asset_id == media_id
+                )
+            )
+            .scalars()
+            .all()
+        )
         self.repo.delete_media(asset)
         self.session.commit()
 
         self.storage.delete_stored_relative_path(rel_storage)
         self.storage.delete_stored_relative_path(rel_thumb)
+        for rel_emb in embedding_paths:
+            self.storage.delete_stored_relative_path(rel_emb)
         return DeleteMediaResult(media_id=media_id, deleted_completely=True)

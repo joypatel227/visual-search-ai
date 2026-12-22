@@ -154,6 +154,37 @@ class UnsupportedMediaTypeError(AppError):
         )
 
 
+class ModelArtifactMissingError(AppError):
+    """Raised when required local model weights or configs are missing offline."""
+
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            error_code="model_artifacts_missing",
+            details=details,
+        )
+
+
+class InferenceExecutionError(AppError):
+    """Raised when model inference fails or exhausts compute resources."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
+        error_code: str = "inference_error",
+        details: Any = None,
+    ) -> None:
+        super().__init__(
+            message,
+            status_code=status_code,
+            error_code=error_code,
+            details=details,
+        )
+
+
 def _resolve_request_id(request: Request) -> str:
     state_id = getattr(request.state, "request_id", None)
     if isinstance(state_id, str) and state_id:

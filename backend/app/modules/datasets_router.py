@@ -264,4 +264,3 @@ def list_dataset_assets(
             offset=offset,
         ),
     )
-

@@ -142,4 +142,3 @@ class LocalMediaStorageService:
         )
         if candidate.is_file():
             candidate.unlink(missing_ok=True)
-

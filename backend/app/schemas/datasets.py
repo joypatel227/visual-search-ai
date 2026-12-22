@@ -169,4 +169,3 @@ class PaginatedDatasetAssetsData(BaseModel):
     total: int
     limit: int
     offset: int
-

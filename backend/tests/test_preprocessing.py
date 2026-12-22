@@ -147,4 +147,3 @@ def test_thumbnail_generation_preserves_aspect_avoids_upscale_and_handles_failur
         generate_thumbnail(missing_src, failed_dest)
     assert not failed_dest.exists()
     assert not failed_dest.with_name(".tmp_failed.webp").exists()
-

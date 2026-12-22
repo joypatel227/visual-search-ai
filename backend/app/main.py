@@ -18,10 +18,12 @@ from backend.app.core.middleware import RequestIDMiddleware
 from backend.app.core.storage import initialize_storage
 from backend.app.database.session import DatabaseManager
 from backend.app.modules.datasets_router import router as datasets_router
+from backend.app.modules.embeddings.router import embeddings_router, models_router
 from backend.app.modules.health import router as health_router
 from backend.app.modules.jobs_router import router as jobs_router
 from backend.app.modules.media.router import router as media_router
 from backend.app.modules.system import router as system_router
+from ml.encoders.registry import EncoderRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +44,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db_manager = DatabaseManager(storage_paths.database_file)
         db_status = db_manager.verify_connectivity()
 
+        encoder_registry = EncoderRegistry(
+            resolved_settings,
+            storage_paths.models_dir,
+            storage_paths.storage_dir,
+        )
+
         application.state.settings = resolved_settings
         application.state.storage_paths = storage_paths
         application.state.hardware = hardware
         application.state.db = db_manager
+        application.state.encoder_registry = encoder_registry
 
         logger.info(
             "Startup complete (env=%s, device=%s, db_connected=%s, fk_enabled=%s)",
@@ -57,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            encoder_registry.unload_all()
             db_manager.dispose()
             logger.info("Shutdown complete.")
             shutdown_logging()
@@ -88,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(media_router)
     application.include_router(datasets_router)
     application.include_router(jobs_router)
+    application.include_router(models_router)
+    application.include_router(embeddings_router)
 
     return application
 

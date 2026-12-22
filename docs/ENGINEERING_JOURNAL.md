@@ -58,5 +58,22 @@ This journal records genuine technical observations, issues encountered, root ca
 - **Observation**: `sanitize_filename(r"C:\Users\alice\photo (1).png")` stripped trailing `_` via `.strip("._-")` producing `"photo_1.png"` instead of `"photo_1_.png"`, and Alembic `1.20.1` emitted a `DeprecationWarning` for missing `path_separator` in `alembic.ini`.
 - **Resolution**: Updated the unit test expectation to `"photo_1.png"` (cleaner sanitized stem) and added `path_separator = os` to `alembic.ini`, eliminating all Alembic warnings during migration tests.
 
+---
+
+## Phase 03 — Multimodal AI Engine, Model Inference & Embedding Generation (2026-12-22)
+
+### Entry 10: Transformers 5.14.1 `CLIPModel.get_image_features()` / `get_text_features()` Return Type
+- **Observation**: Inspecting `transformers 5.14.1` via `inspect.getsource()` prior to writing the encoder revealed that `CLIPModel.get_image_features()` and `get_text_features()` return `BaseModelOutputWithPooling` (with projected 512-d vectors in `.pooler_output`) rather than a raw `torch.Tensor` as in Transformers 4.x.
+- **Resolution**: Implemented `extract_projected_tensor()` in `ml/encoders/clip_encoder.py` to support both Transformers 5.x `BaseModelOutputWithPooling.pooler_output` and legacy `torch.Tensor` / tuple outputs, covered by unit tests and real CLIP inference.
+
+### Entry 11: Upstream `openai/clip-vit-base-patch32` Weight Layout & Storage Protection
+- **Observation**: `HfApi().model_info("openai/clip-vit-base-patch32")` at pinned revision `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268` contains Flax (`605 MB`), TensorFlow (`605 MB`), and PyTorch `pytorch_model.bin` (`605 MB`), without a `model.safetensors` file on `main`, while `C:\` had only `0.91 GB` free.
+- **Resolution**: Configured `HF_HOME`, `HF_HUB_CACHE`, `HF_XET_CACHE`, and `TORCH_HOME` inside `storage/models/.hf_cache` on `D:\` before importing Hugging Face libraries, used `allow_patterns` in `snapshot_download(..., local_dir=...)` to download only the 8 PyTorch/tokenizer/config files (`608,864,465` bytes, saving `~1.21 GB`), and verified secure loading (`weights_only=True`, `mmap=True`) under PyTorch `2.13.0+cpu` + Transformers `5.14.1`. `C:\` free space remained untouched at `0.91 GB`.
+
+### Entry 12: Dual-Process PyTorch Commit Exhaustion During Combined Verification
+- **Observation**: Running an in-process CLIP benchmark (`959.62 MB` RSS) and then spawning a second Uvicorn child process inside the same script caused `proc1` to close the socket (`[WinError 10054]`) during `POST /v1/embeddings/batch` because host commit headroom (`2.67 GB` free) could not comfortably hold two concurrent PyTorch+CLIP processes.
+- **Resolution**: Verified the benchmark and live API server in separate single-process runs (`verify_phase03_api_only.py` measured `89.7 MB` idle server RSS -> `816.88 MB` after CLIP load), confirming the need for lazy single-process model loading and serialized inference locks on this 15.70 GB host.
+
+
 
 

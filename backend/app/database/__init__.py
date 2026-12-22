@@ -6,6 +6,8 @@ from backend.app.database.models import (
     DatasetAsset,
     MediaAsset,
     MediaCaption,
+    MediaEmbedding,
+    MLModel,
     ProcessingJob,
 )
 from backend.app.database.session import DatabaseManager, DatabaseStatus, get_db_session
@@ -16,8 +18,10 @@ __all__ = [
     "DatabaseStatus",
     "Dataset",
     "DatasetAsset",
+    "MLModel",
     "MediaAsset",
     "MediaCaption",
+    "MediaEmbedding",
     "ProcessingJob",
     "get_db_session",
 ]
