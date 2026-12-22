@@ -1,0 +1,111 @@
+"""FastAPI application factory, lifespan lifecycle, and local entrypoint."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.app.core.config import Settings, get_settings
+from backend.app.core.exceptions import register_exception_handlers
+from backend.app.core.hardware import detect_hardware
+from backend.app.core.logging import configure_logging, shutdown_logging
+from backend.app.core.middleware import RequestIDMiddleware
+from backend.app.core.storage import initialize_storage
+from backend.app.database.session import DatabaseManager
+from backend.app.modules.datasets_router import router as datasets_router
+from backend.app.modules.health import router as health_router
+from backend.app.modules.jobs_router import router as jobs_router
+from backend.app.modules.media.router import router as media_router
+from backend.app.modules.system import router as system_router
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the local FastAPI application instance."""
+    resolved_settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        storage_paths = initialize_storage(resolved_settings)
+        configure_logging(
+            log_level=resolved_settings.log_level,
+            logs_dir=storage_paths.logs_dir,
+            app_name=resolved_settings.app_name,
+        )
+        hardware = detect_hardware(resolved_settings.device_preference)
+        db_manager = DatabaseManager(storage_paths.database_file)
+        db_status = db_manager.verify_connectivity()
+
+        application.state.settings = resolved_settings
+        application.state.storage_paths = storage_paths
+        application.state.hardware = hardware
+        application.state.db = db_manager
+
+        logger.info(
+            "Startup complete (env=%s, device=%s, db_connected=%s, fk_enabled=%s)",
+            resolved_settings.environment,
+            hardware.selected_device,
+            db_status.connected,
+            db_status.foreign_keys_enabled,
+        )
+        try:
+            yield
+        finally:
+            db_manager.dispose()
+            logger.info("Shutdown complete.")
+            shutdown_logging()
+
+    application = FastAPI(
+        title="Visual Search AI",
+        version=resolved_settings.app_version,
+        description=("Local-first Multimodal Visual Intelligence and Semantic Search Engine API."),
+        lifespan=lifespan,
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+    )
+    application.state.settings = resolved_settings
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
+    )
+    application.add_middleware(RequestIDMiddleware)
+
+    register_exception_handlers(application)
+    application.include_router(health_router)
+    application.include_router(system_router)
+    application.include_router(media_router)
+    application.include_router(datasets_router)
+    application.include_router(jobs_router)
+
+    return application
+
+
+app = create_app()
+
+
+def main() -> None:
+    """Run the FastAPI server strictly on the configured local interface."""
+    settings = get_settings()
+    uvicorn.run(
+        "backend.app.main:app",
+        host=settings.host,
+        port=settings.port,
+        reload=False,
+        log_level=settings.log_level.lower(),
+    )
+
+
+if __name__ == "__main__":
+    main()

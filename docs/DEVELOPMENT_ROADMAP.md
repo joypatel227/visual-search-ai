@@ -1,0 +1,25 @@
+# Development Roadmap
+
+| Phase | Scope | Status |
+| ----- | ----- | ------ |
+| 01 | Local project foundation | Completed |
+| 02 | Dataset preparation and media processing | Completed (current) |
+| 03 | Multimodal models and embedding engine | Pending approval |
+| 04 | FAISS indexing and semantic search | Planned |
+| 05 | Object-level retrieval | Planned |
+| 06 | Compositional image-text retrieval | Planned |
+| 07 | Video semantic search | Planned |
+| 08 | Hybrid retrieval and re-ranking | Planned |
+| 09 | Model comparison and ML evaluation | Planned |
+| 10 | Fine-tuning experiments | Planned (hardware dependent) |
+| 11 | Backend API completion | Planned |
+| 12 | Professional frontend (Next.js + TypeScript) | Planned |
+| 13 | Local testing and documentation | Planned |
+
+## Hardware-Informed Planning Notes for Upcoming Phases
+
+Based on Phase 01 environment inspection (`RTX 4050 Laptop GPU 6 GB VRAM`, `15.70 GB RAM`, `i5-13420H`, `~9.58 GB` free on `D:\`, `~1.02 GB` free on `C:\`):
+- **Model Selection**: Favor compact/medium backbones initially (e.g., `ViT-B-32` / `ViT-B-16` CLIP, `SigLIP-base`, `YOLOv8n/s`) that fit comfortably within 6 GB VRAM and constrained system RAM/disk.
+- **PyTorch Runtime**: Before Phase 03/10 GPU execution, evaluate freeing disk space (`~3+ GB`) to replace the global CPU-only PyTorch wheel (`2.13.0+cpu`) with a CUDA-enabled wheel, or run smaller batches on CPU.
+- **Cache Location**: Direct `HF_HOME`, `TORCH_HOME`, and model artifacts into `storage/models/` (on `D:\`) rather than `C:\Users\<user>\.cache` due to low free space on `C:\`.
+

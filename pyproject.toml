@@ -1,0 +1,93 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visual-search-ai"
+version = "0.1.0"
+description = "Local-first Multimodal Visual Intelligence and Semantic Search Engine"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "visual-search-ai contributors" },
+]
+dependencies = [
+    "alembic>=1.13.0",
+    "fastapi>=0.115.0",
+    "numpy>=1.26.0",
+    "pillow>=10.4.0",
+    "psutil>=6.0.0",
+    "pydantic-settings>=2.6.0",
+    "pydantic>=2.9.0",
+    "python-dotenv>=1.0.1",
+    "python-multipart>=0.0.12",
+    "sqlalchemy>=2.0.35",
+    "uvicorn>=0.30.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.27.0",
+    "ruff>=0.8.0",
+]
+# Progressive dependency groups for upcoming phases:
+media = [
+    "opencv-python>=4.10.0",
+]
+ml = [
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "torch>=2.4.0",
+    "transformers>=4.45.0",
+    "faiss-cpu>=1.8.0",
+]
+eval = [
+    "mlflow>=2.16.0",
+    "matplotlib>=3.9.0",
+    "plotly>=5.24.0",
+]
+
+[project.scripts]
+vsa-ingest = "pipelines.ingestion.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["backend*", "ml*", "pipelines*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests", "backend/tests"]
+pythonpath = ["."]
+addopts = "-ra -q"
+asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["backend", "ml", "pipelines", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+    "RUF", # Ruff-specific rules
+]
+ignore = [
+    "B008", # Allow FastAPI Depends(...) in function signatures
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["backend", "ml", "pipelines"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+

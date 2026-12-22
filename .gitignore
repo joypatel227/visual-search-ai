@@ -1,0 +1,101 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Testing & linting caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Environment variables & secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Local storage artifacts (keep directory structure via .gitkeep)
+storage/database/*
+!storage/database/.gitkeep
+storage/images/*
+!storage/images/.gitkeep
+storage/videos/*
+!storage/videos/.gitkeep
+storage/thumbnails/*
+!storage/thumbnails/.gitkeep
+storage/models/*
+!storage/models/.gitkeep
+storage/embeddings/*
+!storage/embeddings/.gitkeep
+storage/indexes/*
+!storage/indexes/.gitkeep
+storage/experiments/*
+!storage/experiments/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+mlruns/
+
+# Datasets (keep directory structure via .gitkeep)
+datasets/raw/*
+!datasets/raw/.gitkeep
+datasets/processed/*
+!datasets/processed/.gitkeep
+datasets/benchmarks/*
+!datasets/benchmarks/.gitkeep
+
+# Common model / data / binary extensions
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.faiss
+*.index
+*.npy
+*.npz
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.ckpt
+*.bin
+*.parquet
+*.log
+
+# Jupyter Notebooks checkpoints
+.ipynb_checkpoints/
+
+# Frontend (Phase 12)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+
+# IDE & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
