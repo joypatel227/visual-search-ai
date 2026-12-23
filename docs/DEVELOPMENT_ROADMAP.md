@@ -12,9 +12,9 @@
 | 08 | Hybrid retrieval and re-ranking | Completed |
 | 09 | Model comparison and ML evaluation | Completed |
 | 10 | Fine-tuning infrastructure & smoke verification | Infrastructure & smoke verification completed; real domain fine-tuning gated (`blocked_insufficient_data` / CPU runtime) |
-| 11 | Backend API completion | Planned (next) |
-| 12 | Professional frontend (Next.js + TypeScript) | Planned |
-| 13 | Local testing and documentation | Planned |
+| 11 | Backend API completion | Completed |
+| 12 | Professional frontend (Next.js + TypeScript) | Completed |
+| 13 | Local verification, optimization & documentation | Completed |
 
 ## Hardware-Informed Planning Notes for Upcoming Phases
 

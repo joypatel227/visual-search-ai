@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import Settings
 from backend.app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from backend.app.core.storage import StoragePaths, ensure_within_directory
-from backend.app.database.models import Dataset, MediaAsset, ProcessingJob
+from backend.app.database.models import (
+    Dataset,
+    DatasetAsset,
+    MediaAsset,
+    ProcessingJob,
+    VectorIndex,
+)
 from backend.app.modules.media.hashing import compute_sha256_file
 from backend.app.modules.media.repository import MediaRepository
 from backend.app.modules.media.service import MediaService
@@ -120,6 +126,115 @@ class DatasetIngestionService:
         if dataset is None:
             raise NotFoundError("Dataset not found.")
         return dataset
+
+    def update_dataset(
+        self,
+        dataset_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        source: str | None = None,
+        source_version: str | None = None,
+        license_information: str | None = None,
+        dataset_type: str | None = None,
+    ) -> Dataset:
+        dataset = self.get_dataset(dataset_id)
+        if name is not None:
+            cleaned = name.strip()
+            if not cleaned:
+                raise ValidationAppError("Dataset name must not be empty.")
+            existing = self.repo.get_dataset_by_name(cleaned)
+            if existing is not None and existing.id != dataset.id:
+                raise ConflictError(
+                    f"Dataset '{cleaned}' already exists.",
+                    error_code="duplicate_dataset",
+                )
+            dataset.name = cleaned
+        if description is not None:
+            dataset.description = description.strip()
+        if source is not None:
+            dataset.source = source.strip() or "local"
+        if source_version is not None:
+            dataset.source_version = source_version.strip() or None
+        if license_information is not None:
+            dataset.license_information = license_information.strip() or None
+        if dataset_type is not None:
+            dataset.dataset_type = dataset_type
+        self.session.commit()
+        self.session.refresh(dataset)
+        return dataset
+
+    def delete_dataset(self, dataset_id: str) -> tuple[int, int]:
+        """Delete dataset & memberships/scoped indexes while preserving shared MediaAsset files."""
+        dataset = self.get_dataset(dataset_id)
+        memberships = list(
+            self.session.execute(select(DatasetAsset).where(DatasetAsset.dataset_id == dataset.id))
+            .scalars()
+            .all()
+        )
+        preserved_ids = {m.media_asset_id for m in memberships}
+        detached_count = len(memberships)
+
+        # Clean dataset-scoped VectorIndex records cleanly without removing shared media assets
+        scoped_indexes = list(
+            self.session.execute(select(VectorIndex).where(VectorIndex.dataset_id == dataset.id))
+            .scalars()
+            .all()
+        )
+        for idx_row in scoped_indexes:
+            self.session.delete(idx_row)
+
+        self.session.delete(dataset)
+        self.media_service._mark_lexical_stale_if_built()
+        self.session.commit()
+        return detached_count, len(preserved_ids)
+
+    def attach_media(
+        self,
+        dataset_id: str,
+        media_id: str,
+        *,
+        split: str = "unspecified",
+        external_sample_id: str | None = None,
+        caption: str | None = None,
+        language: str = "en",
+    ) -> tuple[bool, int]:
+        self.get_dataset(dataset_id)
+        asset = self.repo.get_media_by_id(media_id)
+        if asset is None:
+            raise NotFoundError("Media asset not found.")
+        cap_arg = [(caption, language, "manual")] if (caption and caption.strip()) else None
+        created, caps = self.media_service._attach_dataset_and_captions(
+            asset_id=asset.id,
+            dataset_id=dataset_id,
+            split=split,
+            external_sample_id=external_sample_id,
+            captions=cap_arg,
+        )
+        if created or caps > 0:
+            self.media_service._mark_lexical_stale_if_built()
+        self.session.commit()
+        return created, caps
+
+    def detach_media(self, dataset_id: str, media_id: str) -> int:
+        self.get_dataset(dataset_id)
+        rows = list(
+            self.session.execute(
+                select(DatasetAsset).where(
+                    DatasetAsset.dataset_id == dataset_id,
+                    DatasetAsset.media_asset_id == media_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not rows:
+            raise NotFoundError("Media asset is not a member of the target dataset.")
+        for row in rows:
+            self.session.delete(row)
+        self.media_service._mark_lexical_stale_if_built()
+        self.session.commit()
+        return len(rows)
 
     @staticmethod
     def _discover_folder_files(

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.exceptions import NotFoundError
 from backend.app.core.logging import get_request_id
 from backend.app.database.session import get_db_session
-from backend.app.modules.datasets_router import serialize_job
+from backend.app.modules.jobs.serializers import serialize_job
 from backend.app.modules.media.repository import MediaRepository
 from backend.app.schemas.common import SuccessResponse
 from backend.app.schemas.datasets import ProcessingJobOut

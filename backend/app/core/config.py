@@ -691,6 +691,36 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Local backend completion, security, batch upload, & worker concurrency (Phase 11)
+    allowed_hosts: tuple[str, ...] = Field(
+        default=("127.0.0.1", "localhost", "::1", "testserver"),
+        validation_alias=AliasChoices("ALLOWED_HOSTS", "allowed_hosts"),
+    )
+    max_json_request_bytes: int = Field(
+        default=2_097_152,
+        ge=1024,
+        le=33_554_432,
+        validation_alias=AliasChoices("MAX_JSON_REQUEST_BYTES", "max_json_request_bytes"),
+    )
+    max_upload_batch_files: int = Field(
+        default=10,
+        ge=1,
+        le=50,
+        validation_alias=AliasChoices("MAX_UPLOAD_BATCH_FILES", "max_upload_batch_files"),
+    )
+    job_max_workers: int = Field(
+        default=1,
+        ge=1,
+        le=4,
+        validation_alias=AliasChoices("JOB_MAX_WORKERS", "job_max_workers"),
+    )
+    job_max_queue_size: int = Field(
+        default=32,
+        ge=1,
+        le=256,
+        validation_alias=AliasChoices("JOB_MAX_QUEUE_SIZE", "job_max_queue_size"),
+    )
+
     @field_validator(
         "app_name",
         "app_version",

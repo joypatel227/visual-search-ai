@@ -82,7 +82,9 @@ def run_video_benchmark(
     base_settings = get_settings()
     project_root = get_project_root()
     resolved_models_dir = models_dir or (project_root / "storage" / "models")
-    temp_root = Path(tempfile.mkdtemp(prefix="vsa_video_bench_", dir=r"D:\Temp"))
+    preferred_temp = Path(r"D:\Temp")
+    temp_dir = preferred_temp if preferred_temp.is_dir() else None
+    temp_root = Path(tempfile.mkdtemp(prefix="vsa_video_bench_", dir=temp_dir))
 
     try:
         bench_storage = temp_root / "storage"

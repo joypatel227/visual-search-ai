@@ -29,7 +29,10 @@ from backend.app.schemas.embeddings import (
     SimilarityItemOut,
     SimilarityRequest,
 )
+from ml.detection.model_manager import inspect_local_detector_artifacts
 from ml.encoders.registry import EncoderRegistry
+from ml.retrieval.factory import is_faiss_available
+from ml.training.validation import ModelAdaptationLifecycleService
 from pipelines.indexing.embedding_pipeline import BatchEmbeddingPipeline
 
 models_router = APIRouter(prefix="/v1/models", tags=["Models"])
@@ -94,6 +97,124 @@ def list_models(
     return SuccessResponse(
         request_id=_request_id(request),
         data=ModelsListData(items=entries, total=len(entries)),
+    )
+
+
+@models_router.get(
+    "/status",
+    response_model=SuccessResponse[dict[str, object]],
+    summary="Inspect model runtime readiness, loaded state, and device compatibility",
+)
+def get_models_status(
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[dict[str, object]]:
+    """Return read-only offline availability, loaded flags, and device state."""
+    settings: Settings = request.app.state.settings
+    paths: StoragePaths = request.app.state.storage_paths
+    enc_reg: EncoderRegistry = request.app.state.encoder_registry
+    det_reg = getattr(request.app.state, "detector_registry", None)
+    service = _embedding_service(request, session)
+    default_art = service.resolve_model_status()
+    det_art = inspect_local_detector_artifacts(
+        paths.models_dir,
+        settings.default_detector_id,
+        settings.default_detector_revision,
+        storage_root=paths.storage_dir,
+        verify_provenance_checksum=False,
+    )
+    loaded_enc = [
+        {
+            "model_identifier": key[0],
+            "model_revision": key[1],
+            "device": key[2],
+            "precision": key[3],
+            "loaded": bool(enc.get_model_info().loaded)
+            if hasattr(enc, "_model") and getattr(enc, "_model", None) is not None
+            else False,
+        }
+        for key, enc in enc_reg._encoders.items()
+    ]
+    loaded_det = (
+        [
+            {
+                "model_identifier": key[0],
+                "model_revision": key[1],
+                "loaded": getattr(det, "_model", None) is not None,
+            }
+            for key, det in det_reg._detectors.items()
+        ]
+        if det_reg is not None and hasattr(det_reg, "_detectors")
+        else []
+    )
+    lifecycle = ModelAdaptationLifecycleService(session, settings, paths)
+    active = lifecycle.resolve_active_model()
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data={
+            "default_model": active,
+            "base_encoder_artifacts_available": default_art.available,
+            "base_encoder_artifact_bytes": default_art.artifact_bytes,
+            "detector_identifier": settings.default_detector_id,
+            "detector_artifacts_available": det_art.available,
+            "detector_artifact_bytes": det_art.artifact_bytes,
+            "loaded_encoders": loaded_enc,
+            "loaded_detectors": loaded_det,
+            "device_preference": settings.device_preference,
+            "precision_preference": settings.inference_precision,
+            "faiss_available": is_faiss_available(),
+            "offline_mode": settings.offline_mode,
+        },
+    )
+
+
+@models_router.get(
+    "/default",
+    response_model=SuccessResponse[dict[str, object]],
+    summary="Inspect active default embedding model provenance",
+)
+def get_default_model(
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[dict[str, object]]:
+    """Return active default model (pretrained baseline or CLI-promoted adapted model)."""
+    settings: Settings = request.app.state.settings
+    paths: StoragePaths = request.app.state.storage_paths
+    lifecycle = ModelAdaptationLifecycleService(session, settings, paths)
+    active = lifecycle.resolve_active_model()
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data={
+            **active,
+            "promotion_management": "cli_controlled_only",
+        },
+    )
+
+
+@models_router.get(
+    "/adaptations",
+    response_model=SuccessResponse[dict[str, object]],
+    summary="List registered adapted model versions, training runs, and lifecycle state",
+)
+def list_model_adaptations(
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[dict[str, object]]:
+    """List read-only Phase 10 adaptation versions and runs (promotion stays CLI-only)."""
+    settings: Settings = request.app.state.settings
+    paths: StoragePaths = request.app.state.storage_paths
+    lifecycle = ModelAdaptationLifecycleService(session, settings, paths)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data={
+            "active_default": lifecycle.resolve_active_model(),
+            "adapted_versions": lifecycle.list_adapted_versions(),
+            "training_runs": lifecycle.list_training_runs(),
+            "note": (
+                "Model promotion, rollback, and fine-tuning remain strictly "
+                "CLI-controlled (`vsa-train`)."
+            ),
+        },
     )
 
 

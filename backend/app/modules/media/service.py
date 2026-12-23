@@ -705,6 +705,9 @@ class MediaService:
         processing_status: str | None = None,
         source_type: str | None = None,
         dataset_id: str | None = None,
+        search_query: str | None = None,
+        sort_by: str = "created_at",
+        sort_order: str = "desc",
     ) -> tuple[list[MediaAsset], int]:
         return self.repo.list_media(
             limit=limit,
@@ -713,6 +716,9 @@ class MediaService:
             processing_status=processing_status,
             source_type=source_type,
             dataset_id=dataset_id,
+            search_query=search_query,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
 
     def resolve_content_file(self, media_id: str) -> tuple[MediaAsset, Path]:

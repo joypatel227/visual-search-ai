@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -127,15 +127,24 @@ class ProcessingJobOut(BaseModel):
     id: str
     job_type: str
     status: str
+    media_asset_id: str | None = None
+    dataset_id: str | None = None
+    parent_job_id: str | None = None
+    current_stage: str | None = None
+    progress_percent: float = 0.0
     total_items: int
     processed_items: int
     successful_items: int
     failed_items: int
     skipped_items: int
     error_summary: list[str] = Field(default_factory=list)
+    result_summary: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    cancel_requested_at: datetime | None = None
+    interrupted_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class DatasetIngestData(BaseModel):
@@ -169,3 +178,56 @@ class PaginatedDatasetAssetsData(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DatasetUpdateRequest(BaseModel):
+    """Request payload for updating dataset metadata without touching shared media."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    source: str | None = Field(default=None, min_length=1, max_length=255)
+    source_version: str | None = Field(default=None, max_length=64)
+    license_information: str | None = Field(default=None, max_length=4000)
+    dataset_type: DatasetType | None = None
+
+
+class DeleteDatasetData(BaseModel):
+    """Response payload for DELETE /v1/datasets/{dataset_id}."""
+
+    dataset_id: str
+    deleted: bool
+    detached_memberships_count: int
+    preserved_media_count: int
+
+
+class DatasetMediaAttachRequest(BaseModel):
+    """Attach an existing MediaAsset into a dataset split with optional caption."""
+
+    split: DatasetSplitType = "unspecified"
+    external_sample_id: str | None = Field(default=None, max_length=255)
+    caption: str | None = Field(default=None, max_length=2000)
+    language: str = Field(default="en", min_length=2, max_length=16)
+
+
+class DatasetProcessRequest(BaseModel):
+    """Configure unified multi-stage processing across all ready assets in a dataset."""
+
+    generate_embeddings: bool = True
+    detect_objects: bool = False
+    generate_region_embeddings: bool = False
+    process_videos: bool = True
+    sync_indexes: bool = True
+    force: bool = False
+    run_in_background: bool = True
+    max_assets: int | None = Field(default=None, ge=1, le=5000)
+
+
+class PaginatedJobsData(BaseModel):
+    """Paginated job listing envelope."""
+
+    items: list[ProcessingJobOut]
+    total: int
+    limit: int
+    offset: int
+    worker_max_concurrency: int = 1
+    active_job_count: int = 0

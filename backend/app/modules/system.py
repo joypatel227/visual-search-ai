@@ -19,6 +19,7 @@ from backend.app.schemas.system import (
     ServerInfoSchema,
     StorageStatusSchema,
     SystemInfoData,
+    WorkerStatusSchema,
 )
 
 router = APIRouter(prefix="/v1/system", tags=["System"])
@@ -101,6 +102,13 @@ def get_system_info(request: Request) -> SuccessResponse[SystemInfoData]:
             initialized=storage_initialized,
             database_connected=db_connected,
             foreign_keys_enabled=fk_enabled,
+        ),
+        worker=WorkerStatusSchema(
+            max_workers=settings.job_max_workers,
+            max_queue_size=settings.job_max_queue_size,
+            shutting_down=bool(
+                getattr(getattr(request.app.state, "job_manager", None), "_shutting_down", False)
+            ),
         ),
     )
 

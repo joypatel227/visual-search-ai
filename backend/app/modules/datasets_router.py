@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings
@@ -13,6 +15,8 @@ from backend.app.core.logging import get_request_id
 from backend.app.core.storage import StoragePaths, ensure_within_directory, resolve_path
 from backend.app.database.models import Dataset, ProcessingJob
 from backend.app.database.session import get_db_session
+from backend.app.modules.jobs.orchestrator import MediaProcessingOrchestrator
+from backend.app.modules.jobs.serializers import serialize_job
 from backend.app.modules.media.repository import MediaRepository
 from backend.app.modules.media.router import serialize_caption, serialize_media_asset
 from backend.app.schemas.common import SuccessResponse
@@ -22,8 +26,12 @@ from backend.app.schemas.datasets import (
     DatasetDetailData,
     DatasetIngestData,
     DatasetIngestRequest,
+    DatasetMediaAttachRequest,
     DatasetOut,
+    DatasetProcessRequest,
     DatasetStatisticsOut,
+    DatasetUpdateRequest,
+    DeleteDatasetData,
     PaginatedDatasetAssetsData,
     PaginatedDatasetsData,
     ProcessingJobOut,
@@ -57,33 +65,6 @@ def serialize_dataset(dataset: Dataset, *, asset_count: int = 0) -> DatasetOut:
         asset_count=asset_count,
         created_at=dataset.created_at,
         updated_at=dataset.updated_at,
-    )
-
-
-def serialize_job(job: ProcessingJob) -> ProcessingJobOut:
-    """Convert ORM ProcessingJob to API schema."""
-    errors: list[str] = []
-    if job.error_summary:
-        try:
-            parsed = json.loads(job.error_summary)
-            if isinstance(parsed, list):
-                errors = [str(item) for item in parsed]
-        except json.JSONDecodeError:
-            errors = [job.error_summary]
-
-    return ProcessingJobOut(
-        id=job.id,
-        job_type=job.job_type,
-        status=job.status,
-        total_items=job.total_items,
-        processed_items=job.processed_items,
-        successful_items=job.successful_items,
-        failed_items=job.failed_items,
-        skipped_items=job.skipped_items,
-        error_summary=errors,
-        created_at=job.created_at,
-        started_at=job.started_at,
-        completed_at=job.completed_at,
     )
 
 
@@ -264,3 +245,207 @@ def list_dataset_assets(
             offset=offset,
         ),
     )
+
+
+@router.patch(
+    "/{dataset_id}",
+    response_model=SuccessResponse[DatasetOut],
+    summary="Update dataset metadata without altering shared media files",
+)
+def update_dataset(
+    dataset_id: str,
+    payload: DatasetUpdateRequest,
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[DatasetOut]:
+    """Update editable dataset metadata fields cleanly."""
+    service = _ingestion_service(request, session)
+    ds = service.update_dataset(
+        dataset_id,
+        name=payload.name,
+        description=payload.description,
+        source=payload.source,
+        source_version=payload.source_version,
+        license_information=payload.license_information,
+        dataset_type=payload.dataset_type,
+    )
+    stats = service.repo.compute_statistics(dataset_id=ds.id)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=serialize_dataset(ds, asset_count=int(stats["total_dataset_memberships"])),
+    )
+
+
+@router.delete(
+    "/{dataset_id}",
+    response_model=SuccessResponse[DeleteDatasetData],
+    summary="Delete a dataset while preserving shared MediaAsset files",
+)
+def delete_dataset(
+    dataset_id: str,
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[DeleteDatasetData]:
+    """Delete dataset registration and memberships cleanly without deleting shared media."""
+    service = _ingestion_service(request, session)
+    detached_count, preserved_count = service.delete_dataset(dataset_id)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=DeleteDatasetData(
+            dataset_id=dataset_id,
+            deleted=True,
+            detached_memberships_count=detached_count,
+            preserved_media_count=preserved_count,
+        ),
+    )
+
+
+@router.post(
+    "/{dataset_id}/media/{media_id}",
+    response_model=SuccessResponse[dict[str, object]],
+    summary="Attach an existing ingested media asset to a dataset",
+)
+def attach_media_to_dataset(
+    dataset_id: str,
+    media_id: str,
+    request: Request,
+    payload: DatasetMediaAttachRequest | None = Body(default=None),
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[dict[str, object]]:
+    """Attach a ready or existing MediaAsset to a dataset split with optional caption."""
+    req = payload or DatasetMediaAttachRequest()
+    service = _ingestion_service(request, session)
+    created, caps = service.attach_media(
+        dataset_id,
+        media_id,
+        split=req.split,
+        external_sample_id=req.external_sample_id,
+        caption=req.caption,
+        language=req.language,
+    )
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data={
+            "dataset_id": dataset_id,
+            "media_id": media_id,
+            "membership_created": created,
+            "captions_added": caps,
+        },
+    )
+
+
+@router.delete(
+    "/{dataset_id}/media/{media_id}",
+    response_model=SuccessResponse[dict[str, object]],
+    summary="Detach a media asset from a dataset without deleting the media asset",
+)
+def detach_media_from_dataset(
+    dataset_id: str,
+    media_id: str,
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[dict[str, object]]:
+    """Remove dataset membership cleanly while preserving shared files and asset rows."""
+    service = _ingestion_service(request, session)
+    removed = service.detach_media(dataset_id, media_id)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data={"dataset_id": dataset_id, "media_id": media_id, "removed_memberships": removed},
+    )
+
+
+@router.post(
+    "/{dataset_id}/process",
+    response_model=SuccessResponse[ProcessingJobOut],
+    summary="Run or queue idempotent multi-stage processing for all assets in a dataset",
+)
+def process_dataset(
+    dataset_id: str,
+    request: Request,
+    response: Response,
+    payload: DatasetProcessRequest | None = Body(default=None),
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[ProcessingJobOut]:
+    """Queue a durable SQLite background job or execute dataset processing inline."""
+    req = payload or DatasetProcessRequest()
+    service = _ingestion_service(request, session)
+    service.get_dataset(dataset_id)
+
+    options_dict = {
+        "generate_embeddings": req.generate_embeddings,
+        "detect_objects": req.detect_objects,
+        "generate_region_embeddings": req.generate_region_embeddings,
+        "process_videos": req.process_videos,
+        "sync_indexes": req.sync_indexes,
+        "force": req.force,
+        "max_assets": req.max_assets,
+    }
+    if req.run_in_background:
+        job_mgr = request.app.state.job_manager
+        _, total = service.repo.list_media(
+            limit=1, offset=0, processing_status="ready", dataset_id=dataset_id
+        )
+        job = job_mgr.submit_job(
+            job_type="dataset_processing",
+            dataset_id=dataset_id,
+            options=options_dict,
+            total_items=total if req.max_assets is None else min(total, req.max_assets),
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return SuccessResponse(request_id=_request_id(request), data=serialize_job(job))
+
+    orch = MediaProcessingOrchestrator(
+        session,
+        request.app.state.settings,
+        request.app.state.storage_paths,
+        request.app.state.encoder_registry,
+        request.app.state.index_registry,
+        detector_registry=request.app.state.detector_registry,
+    )
+    lock = request.app.state.ml_inference_lock
+    job = ProcessingJob(
+        id=str(uuid.uuid4()),
+        job_type="dataset_processing",
+        status="running",
+        dataset_id=dataset_id,
+        current_stage="initializing",
+        progress_percent=0.0,
+        payload_json=json.dumps(options_dict, ensure_ascii=True),
+        started_at=datetime.now(UTC),
+    )
+    session.add(job)
+    session.commit()
+    try:
+        with lock:
+            res = orch.process_dataset(
+                dataset_id,
+                generate_embeddings=req.generate_embeddings,
+                detect_objects=req.detect_objects,
+                generate_region_embeddings=req.generate_region_embeddings,
+                process_videos=req.process_videos,
+                sync_indexes=req.sync_indexes,
+                force=req.force,
+                max_assets=req.max_assets,
+            )
+        job.total_items = int(res["total_assets"])
+        job.processed_items = int(res["processed"])
+        job.successful_items = int(res["successful"])
+        job.failed_items = int(res["failed"])
+        job.skipped_items = int(res["skipped"])
+        job.progress_percent = 100.0
+        job.current_stage = "completed"
+        job.completed_at = datetime.now(UTC)
+        job.result_summary_json = json.dumps(res, ensure_ascii=True)
+        if res["errors"]:
+            job.error_summary = json.dumps(res["errors"][:50], ensure_ascii=True)
+            job.status = "completed_with_errors"
+        else:
+            job.status = "completed"
+    except Exception as exc:
+        job.status = "failed"
+        job.current_stage = "failed"
+        job.completed_at = datetime.now(UTC)
+        job.error_summary = json.dumps([str(exc)[:1000]], ensure_ascii=True)
+    session.commit()
+    session.refresh(job)
+    return SuccessResponse(request_id=_request_id(request), data=serialize_job(job))

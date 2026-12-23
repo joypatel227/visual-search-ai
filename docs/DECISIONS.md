@@ -133,6 +133,41 @@
 - **Decision**: Add `training_runs` and `adapted_model_versions` in Alembic `0007_phase10_model_adaptation`, require distinct `(model_identifier, model_revision)` rows per `AdaptedMultimodalEncoder` linked cleanly via `parent_ml_model_id`, enforce at most one promoted version via SQLite partial unique index `ix_uq_adapted_model_versions_single_promoted`, and provide one-call `rollback_to_parent()`.
 - **Consequences**: Complete isolation of baseline CLIP assets, embeddings, and vector indexes alongside transactional promotion and instant rollback guarantees.
 
+## ADR-020: SQLite-Backed Local Job Orchestration & Serialized Inference Lock (`0008`)
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: In-memory FastAPI background tasks lose state across restarts, cannot prevent duplicate concurrent ML reprocessing of the same media/dataset, and risk SQLite write-lock contention or RAM exhaustion on the 15.7 GB host when search requests overlap heavy detection/encoding jobs.
+- **Decision**: Extend `processing_jobs` in Alembic `0008_phase11_job_orchestration` with `media_asset_id`, `dataset_id`, `parent_job_id`, `current_stage`, `progress_percent`, `request_fingerprint`, `payload_json`, `result_summary_json`, `cancel_requested_at`, `interrupted_at`, and `updated_at`; execute background tasks inside `LocalJobManager` (`ThreadPoolExecutor(max_workers=1)`, `job_max_queue_size=32`) opening isolated `db.session_scope()` sessions under shared `ml_inference_lock` (`threading.RLock`), enforcing cooperative cancellation at stage boundaries and marking stale active jobs `interrupted` at startup without introducing Redis or Celery.
+- **Consequences**: Zero external broker dependencies, restart-safe auditability with linked retries, `409 duplicate_job_conflict` deduplication, and zero SQLite lock errors across concurrent benchmark probes (`concurrent_errors=[]`).
+
+## ADR-021: Discriminated Unified Search Facade & Zero-Load Read-Only Insights
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Phases 04–09 accumulated specialized endpoints across `/v1/search/*`, `/v1/indexes/*`, `/v1/models/*`, and offline evaluation/training modules whose differing score scales, legacy route schemas, and host filesystem artifact fields pose integration hazards for a Next.js UI.
+- **Decision**: Add `UnifiedSearchService` (`/v1/search`, `/upload`, `/capabilities`, `/profiles`) validating `(mode, target)` compatibility (`422 invalid_search_combination`), enforcing deterministic rule-based `auto` routing, returning typed `result_type`-discriminated hits alongside explicit `score_semantics` disclaimers, keeping all Phase 04–09 endpoints intact, and exposing read-only `/v1/dashboard/summary`, `/v1/models/{status,default,adaptations}`, `/v1/training/*`, and `/v1/evaluation/*` endpoints that sanitize host paths, preserve real/synthetic/smoke provenance tags, and avoid loading CLIP or RT-DETR weights into memory.
+- **Consequences**: Frontend integration reads a single `docs/openapi.json` (`91` paths, `98` operations) without risking idle RAM bloat (`~278.8 MB`), hidden neural fallback guesses, or host path disclosure.
+
+## ADR-022: Next.js 16 WorkerThreads Compilation & Bundled Local Fontsource Typography
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Running `next build` on Windows hit PostCSS child-process `EACCES 127.0.0.1` loopback errors with Next.js 16 default IPC worker spawning, and `next/font/google` requires external internet access during build/runtime.
+- **Decision**: Configure `experimental.turbopackPluginRuntimeStrategy: "workerThreads"` + explicit `turbopack.root` in `frontend/next.config.ts`, bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` inside `frontend/src/app/globals.css`, pin `vitest@^3.2.4` + `@vitejs/plugin-react@^4.5.2` + `jsdom@^26.1.0` cleanly with npm cache on `D:\Temp\npm-cache`, and disable Next telemetry (`NEXT_TELEMETRY_DISABLED=1`).
+- **Consequences**: Deterministic offline compilation (`12` routes, `.next/static 2.84 MB`) with zero Google Fonts or CDN network requests at build or serving time.
+
+## ADR-023: Non-Probabilistic Score Display & OpenAPI Payload Parity
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Cosine similarity (`~0.24`), negated SQLite BM25, RRF ranks, and re-ranking totals are heterogeneous uncalibrated ranking signals rather than calibrated confidence probabilities, while live browser E2E testing surfaced two UI/OpenAPI divergences (`VideoMetadataOut.average_frame_rate` returned as rational FFprobe strings like `"4/1"`, and `DatasetCreateRequest.dataset_type` restricted to `custom|local_folder|caption_manifest|mixed`).
+- **Decision**: Render all retrieval scores strictly in monospace decimals (`formatScore`) alongside explicit `score_semantics` banners without `%` fabrication, preserve `Real workspace eval` vs `Synthetic smoke test` tags and read-only `blocked_insufficient_data` training gates, parse rational/numeric frame rates cleanly in `formatFrameRate()`, and align `createDatasetSchema` and `datasets/page.tsx` to `docs/openapi.json` enums.
+- **Consequences**: Accurate multimodal transparency with zero fabricated probabilities, reliable dataset creation/media-detail rendering, and zero console/page/external-network errors in full-stack verification.
+
+## ADR-024: Canonical `balanced_hybrid` Alias Alignment, Read-Only Integrity Audits & Reproducible Offline Demo Fixtures
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Final Phase 13 auditing exposed that `"phase09_validated_hybrid"` inside `UnifiedSearchService` mapped to `"multimodal_balanced"` instead of `"balanced_hybrid"` (`422 invalid_retrieval_profile` on default `Auto` queries), PowerShell 5.1 failed on stderr output under `$ErrorActionPreference="Stop"`, `pipelines/video/video_benchmark.py` hardcoded `D:\Temp`, and new users cloning from GitHub lack access to private workstation asset folders.
+- **Decision**: Fix `"phase09_validated_hybrid"` -> `"balanced_hybrid"` with unit regression tests, make `D:\Temp` conditional in `video_benchmark.py`, exclude generated `*.tsbuildinfo` in `.gitignore`, provide read-only `scripts/verify_integrity.py` + safe Windows startup scripts (`start_backend.ps1`, `start_frontend.ps1`, `verify_system.ps1`), and ship `scripts/prepare_demo_corpus.py` generating copyright-free synthetic PNGs and a 6s H.264 MP4 manifest locally under git-ignored `datasets/processed/demo_corpus/`.
+- **Consequences**: Zero-friction offline demonstration, verified end-to-end default `Auto` hybrid retrieval, safe read-only DB/storage/model checksum audits, and full cross-environment portability without adding dependencies or fabricating metrics.
+
 
 
 

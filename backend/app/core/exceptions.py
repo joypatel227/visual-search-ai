@@ -82,6 +82,18 @@ class ServiceUnavailableError(AppError):
         )
 
 
+class ResourceExhaustedError(AppError):
+    """Raised when local queues, memory, or execution limits refuse additional work."""
+
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            error_code="resource_exhausted",
+            details=details,
+        )
+
+
 class NotFoundError(AppError):
     """Raised when a requested resource does not exist."""
 

@@ -191,6 +191,51 @@ This journal records genuine technical observations, issues encountered, root ca
 - **Scientific Value of Rejection**: Val contrastive loss decreased (`1.355099 -> 1.283545`) and pos-neg cosine margin improved (`+0.0785 -> +0.0936`), yet val `MRR@5` shifted `1.0 -> 0.916667` (`-0.083333`) and unseen test `MRR@5` stayed `0.7500 -> 0.7500`, empirically demonstrating small-sample loss-vs-rank divergence and proving `evaluate_promotion_eligibility()` rejects unverified candidates cleanly in favor of the pretrained CLIP baseline.
 - **Native PyTorch LoRA Probe**: Scanned all `48` matching `q_proj`/`v_proj` modules across offline CLIP ViT-B/32 and verified a single forward/backward Safetensors step on the cloned final vision self-attention layer (`12,288` trainable LoRA params / `2,362,368` frozen params, finite grad norm `1.228032`, `4` Safetensors tensors roundtripped) without installing `peft`.
 
+---
+
+## Phase 11 — Backend Completion, Unified Search API & System Integration (2026-12-23)
+
+### Entry 31: Resource Safety Gate, ORM-vs-Alembic Audit & Integration Catches
+- **Measurement & Safety Gate**: Re-checked host resources (`C:` `2.281 GiB` free -> `2.274 GiB` post-checks, `D:` `9.842 GiB` free -> `9.814 GiB`, available physical RAM `2.081 GiB` -> `3.217 GiB` of `15.701 GiB`, Python `3.13.7`, `torch 2.13.0+cpu`, `fastapi 0.141.1`, `sqlalchemy 2.0.51`, `alembic 1.20.1`, `faiss-cpu NOT_INSTALLED`). ORM-vs-Alembic schema audit confirmed zero drift (`0` missing tables/columns). Added migration `0008_phase11_job_orchestration` (`alembic upgrade head` verified cleanly) and installed zero extra packages.
+- **Integration Catches Resolved**:
+  1. Static endpoints `/v1/models/{status,default,adaptations}` required registration before wildcard `/v1/models/{model_id:path}`, and shared `serialize_job` extraction cleanly broke the circular import between `jobs_router` and `jobs/manager.py`.
+  2. Initial test and benchmark verification surfaced and fixed: `UnifiedSearchService` `is_faiss_available` import source (`ml.retrieval.factory`), `analyze_query(query_text=...)` keyword-only invocation, `IndexRepository.get_media_assets_by_ids` replacement with `select(MediaAsset).where(...)`, safe `localized_intervals` dict lookup (`best_timestamp_ms` fallback for `representative_timestamp_ms`), `VideoSegment` thumbnail lookup fallback, `Settings.max_json_request_bytes` lower bound (`ge=1024`), `analyze_query` / `SpatialConstraintIn` field alignment (`subject`/`relationship`/`object`), `resolve_active_model()` `"source"` key, and Windows sandbox AnyIO `TestClient` loopback socket stalls requiring `BypassSandbox: true` for socket-bound test runs.
+
+### Entry 32: Unified Search Orchestration, Durable SQLite Jobs & Benchmark Verification
+- **Deliverables**: Exposed `91` path templates / `98` HTTP operations (`docs/openapi.json`) combining discriminated unified search (`POST /v1/search`, `/upload`, `GET /capabilities`, `GET /profiles`), hardened local middlewares (`TrustedHostMiddleware`, `RequestSizeLimitMiddleware`), durable SQLite `LocalJobManager` (fingerprinted `409` duplicate prevention, cooperative stage cancellation, startup `interrupted` recovery, linked `parent_job_id` retries), completed Media & Dataset endpoints, and zero-model-load read-only `/v1/dashboard/summary`, `/v1/models/*`, `/v1/training/*`, & `/v1/evaluation/*` endpoints with host-path sanitization.
+- **Benchmarks (`scripts/benchmark_phase11_backend.py`)**: App boot `1,674.92 ms` (`278.80 MB` RSS idle, zero neural load), `GET /v1/dashboard/summary` `84.689 ms` P50 (`clip_loaded_in_memory=False`), warm `POST /v1/search` (`semantic` `17.217 ms` P50 vs direct `18.353 ms`, `lexical` `3.137 ms`, `hybrid` `20.477 ms`), `2`-worker concurrent 6-query throughput `107.05 ms` with `0` SQLite lock errors under `ml_inference_lock`, and peak RSS `1,012.41 MB`.
+
+---
+
+## Phase 12 — Professional Frontend, Multimodal Search Workspace & Application Integration (2026-12-23)
+
+### Entry 33: Environment Gate, Bundling Fixes & React 19 Strict Hooks Cleanup
+- **Host & Package Setup**: Re-measured host resources (`C:` `2.268 GiB` free, `D:` `9.796 GiB` free, available physical RAM `2.336 GiB` of `15.701 GiB`, `Node.js v22.14.0`, `npm 11.5.2`). Installed `697` frontend dependencies onto `D:\` with `--cache D:\Temp\npm-cache` cleanly without modifying global Python or creating a venv.
+- **Catches Resolved**:
+  1. Switched Next.js 16 Turbopack runtime strategy to `workerThreads` in `frontend/next.config.ts` to eliminate Windows PostCSS child-process `EACCES` errors; pinned `vitest@^3.2.4` / `@vitejs/plugin-react@^4.5.2` after avoiding `vitest@4` Arborist instability on `npm@11.5.2`.
+  2. Replaced `Date.now()` / synchronous `setState`-in-`useEffect` patterns flagged by `eslint-config-next@16.5.3` React 19 rules with `useSyncExternalStore` mount detection, event-driven state updates, and `key` remounts cleanly (`0` lint errors/warnings).
+
+### Entry 34: Live Headless Chromium E2E Verification (Workflows A–K) & Contract Catches
+- **Real Bugs Caught Live in Browser**:
+  1. **Video Metadata Rational FPS String**: `/library/[id]` threw `average_frame_rate?.toFixed is not a function` because FFprobe returns `"4/1"` strings; updated `VideoMetadataOut` typing (`string | number | null`) and added `formatFrameRate()` cleanly.
+  2. **Dataset Type Enum Mismatch**: `POST /v1/datasets` returned `422` because frontend sent `"image"` instead of OpenAPI `custom | local_folder | caption_manifest | mixed`; aligned schema, form defaults, and selects to `docs/openapi.json`.
+  3. **Visual Screenshot Inspection Polish**: Added `bg-[#101114]/80` badge backing on `/library` thumbnails for contrast over bright video keyframes, and top-aligned Recharts bar legends in `MetricsCharts.tsx` so labels never crowd rotated X-axis ticks.
+- **Verification**: Executed live Workflows A–K end-to-end against `http://127.0.0.1:3000` -> `http://127.0.0.1:8000` (offline CLIP ViT-B/32, RT-DETR R18vd, FFmpeg, SQLite FTS5, `NumpyExactIndex`) with `0` console errors, `0` page errors, `0` external network requests, verified HTML5 video seek (`readyState=4`, `3s/6s`), `0` horizontal overflow across `7` viewports (`360px`–`1920px`), and full offline-to-reconnect state preservation.
+
+---
+
+## Phase 13 — Final Verification, Optimization, Documentation & Project Completion (2026-12-23)
+
+### Entry 35: Final System Audit, Hybrid Default Profile Fix & Reproducibility Cleanup
+- **Audit Findings Resolved**:
+  1. **Critical Unified Search Default Fix**: Testing default `"Auto"` search (`profile="phase09_validated_hybrid"`) from `/` returned HTTP `422 invalid_retrieval_profile` (`Unknown retrieval profile 'multimodal_balanced'`) because [`UnifiedSearchService`](../backend/app/modules/search/unified_service.py) mapped the Phase 09 preset to `"multimodal_balanced"` instead of `"balanced_hybrid"`. Fixed mapping cleanly and added a dedicated regression check inside `test_phase11_backend_completion.py`.
+  2. **Portable Paths & Git Hygiene**: Replaced hard `dir=r"D:\Temp"` in `pipelines/video/video_benchmark.py` with conditional fallback (`temp_dir if exists else None`), added `*.tsbuildinfo` to `.gitignore`, cleaned stale `.tsbuildinfo` / `__pycache__`, and confirmed zero secrets or unexpected binaries exist in tracked files.
+  3. **PowerShell Stderr Trap**: Resolved Windows PowerShell 5.1 `NativeCommandError` triggered when `alembic current` wrote `INFO` diagnostics to stderr under `$ErrorActionPreference = "Stop"`, wrapping informational CLI calls cleanly across `scripts/start_backend.ps1` and `scripts/verify_system.ps1`.
+
+### Entry 36: Non-Destructive Integrity Verification, Synthetic Demo Pack & Final Portfolio Verification
+- **Database, Storage & Model Checks**: Executed isolated Alembic roundtrip (`0001 -> 0008 -> base -> 0008`, `MISSING_IN_MIG=[]`, `EXTRA_IN_MIG=[]`), ran read-only `scripts/verify_integrity.py` confirming `integrity_check="ok"`, `foreign_keys=True`, `0` orphan lexical/vector rows, exact RT-DETR Safetensors SHA-256 parity (`fe87a5...0093`), CLIP `pytorch_model.bin` availability (`605,247,071 B`), and HTTP `503 model_artifacts_missing` on an empty model directory.
+- **Demo Corpus & Screenshots**: Added `scripts/prepare_demo_corpus.py` (`6` synthetic labeled PNG scenes + `demo_rgb_scenes.mp4` + `vsa-ingest` manifest tested `6/6` cleanly) and captured `6` privacy-safe `1280x800` PNG screenshots (`docs/screenshots/01`–`06`) alongside full case-study, interview, limitations, and benchmark documentation.
+
 
 
 

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import re
+import uuid
 from collections.abc import Iterator
-from pathlib import Path
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -21,22 +26,36 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings
+from backend.app.core.exceptions import ValidationAppError
 from backend.app.core.logging import get_request_id
 from backend.app.core.storage import StoragePaths
-from backend.app.database.models import MediaAsset, MediaCaption
+from backend.app.database.models import MediaAsset, MediaCaption, ProcessingJob
 from backend.app.database.session import get_db_session
+from backend.app.modules.jobs.orchestrator import MediaProcessingOrchestrator
 from backend.app.modules.media.service import MediaService
+from backend.app.modules.media.validation import (
+    ALLOWED_EXTENSION_TO_FORMAT,
+    ALLOWED_VIDEO_EXTENSION_TO_CONTAINER,
+)
 from backend.app.schemas.common import SuccessResponse
 from backend.app.schemas.media import (
+    BatchMediaUploadData,
+    BatchMediaUploadItemOut,
     DatasetSplitType,
     DeleteMediaData,
     MediaAssetDetailOut,
     MediaAssetOut,
+    MediaAssetProcessingStatusOut,
+    MediaCaptionCreateRequest,
     MediaCaptionOut,
+    MediaProcessRequest,
+    MediaProcessResponseData,
+    MediaSortField,
     MediaType,
     MediaUploadData,
     PaginatedMediaData,
     ProcessingStatusType,
+    SortOrderType,
 )
 
 router = APIRouter(prefix="/v1/media", tags=["Media"])
@@ -132,10 +151,99 @@ async def upload_media(
     )
 
 
+@router.post(
+    "/upload/batch",
+    response_model=SuccessResponse[BatchMediaUploadData],
+    summary="Upload and ingest a bounded batch of images and/or videos",
+)
+async def upload_media_batch(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    dataset_id: str | None = Form(default=None),
+    split: DatasetSplitType = Form(default="unspecified"),
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[BatchMediaUploadData]:
+    """Safely ingest up to max_upload_batch_files mixed image/video uploads sequentially."""
+    settings: Settings = request.app.state.settings
+    if not files:
+        raise ValidationAppError("Provide at least one file for batch upload.")
+    if len(files) > settings.max_upload_batch_files:
+        raise ValidationAppError(
+            f"Batch upload exceeds limit of {settings.max_upload_batch_files} files per request.",
+            details={"max_upload_batch_files": settings.max_upload_batch_files},
+        )
+
+    service = _service_from_request(request, session)
+    outcomes: list[BatchMediaUploadItemOut] = []
+    created = dup = failed = 0
+
+    for upload in files:
+        fname = upload.filename or "unnamed"
+        ext = Path(fname).suffix.lower()
+        try:
+            if ext in ALLOWED_VIDEO_EXTENSION_TO_CONTAINER or (
+                upload.content_type and upload.content_type.lower().startswith("video/")
+            ):
+                res = await service.ingest_video_upload(
+                    upload,
+                    filename=upload.filename,
+                    content_type=upload.content_type,
+                    dataset_id=dataset_id,
+                    split=split,
+                )
+            elif ext in ALLOWED_EXTENSION_TO_FORMAT or (
+                upload.content_type and upload.content_type.lower().startswith("image/")
+            ):
+                res = await service.ingest_upload(
+                    upload,
+                    filename=upload.filename,
+                    content_type=upload.content_type,
+                    dataset_id=dataset_id,
+                    split=split,
+                )
+            else:
+                raise ValidationAppError(f"Unsupported extension or content-type for '{fname}'.")
+
+            st_label = "duplicate_reused" if res.is_duplicate else "created"
+            if res.is_duplicate:
+                dup += 1
+            else:
+                created += 1
+            outcomes.append(
+                BatchMediaUploadItemOut(
+                    filename=fname,
+                    status=st_label,
+                    asset=serialize_media_asset(res.asset),
+                )
+            )
+        except Exception as exc:
+            failed += 1
+            outcomes.append(
+                BatchMediaUploadItemOut(
+                    filename=fname,
+                    status="failed",
+                    error=str(exc),
+                )
+            )
+        finally:
+            await upload.close()
+
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=BatchMediaUploadData(
+            total_files=len(files),
+            created_count=created,
+            duplicate_count=dup,
+            failed_count=failed,
+            items=outcomes,
+        ),
+    )
+
+
 @router.get(
     "",
     response_model=SuccessResponse[PaginatedMediaData],
-    summary="List paginated media assets with optional filters",
+    summary="List paginated media assets with filtering and sorting",
 )
 def list_media(
     request: Request,
@@ -145,9 +253,12 @@ def list_media(
     processing_status: ProcessingStatusType | None = Query(default=None),
     source_type: str | None = Query(default=None, max_length=32),
     dataset_id: str | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=255),
+    sort_by: MediaSortField = Query(default="created_at"),
+    sort_order: SortOrderType = Query(default="desc"),
     session: Session = Depends(get_db_session),
 ) -> SuccessResponse[PaginatedMediaData]:
-    """List ingested media assets with pagination and metadata filters."""
+    """List ingested media assets with pagination, filename filter, and sort order."""
     service = _service_from_request(request, session)
     items, total = service.list_media(
         limit=limit,
@@ -156,6 +267,9 @@ def list_media(
         processing_status=processing_status,
         source_type=source_type,
         dataset_id=dataset_id,
+        search_query=search,
+        sort_by=sort_by,
+        sort_order=sort_order,
     )
     return SuccessResponse(
         request_id=_request_id(request),
@@ -164,6 +278,7 @@ def list_media(
             total=total,
             limit=limit,
             offset=offset,
+            has_more=(offset + len(items)) < total,
         ),
     )
 
@@ -178,18 +293,194 @@ def get_media(
     request: Request,
     session: Session = Depends(get_db_session),
 ) -> SuccessResponse[MediaAssetDetailOut]:
-    """Retrieve a media asset along with captions and dataset membership IDs."""
+    """Retrieve a media asset along with captions, dataset IDs, and stage readiness."""
     service = _service_from_request(request, session)
     asset = service.get_media(media_id)
     base = serialize_media_asset(asset)
+    status_dict = service.repo.compute_asset_processing_status(asset)
     detail = MediaAssetDetailOut(
         **base.model_dump(),
         captions=[serialize_caption(c) for c in asset.captions],
         dataset_ids=sorted({m.dataset_id for m in asset.dataset_memberships}),
+        processing_details=MediaAssetProcessingStatusOut.model_validate(status_dict),
     )
     return SuccessResponse(
         request_id=_request_id(request),
         data=detail,
+    )
+
+
+@router.get(
+    "/{media_id}/status",
+    response_model=SuccessResponse[MediaAssetProcessingStatusOut],
+    summary="Inspect embedding, detection, video, lexical, & index status for a media asset",
+)
+def get_media_status(
+    media_id: str,
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[MediaAssetProcessingStatusOut]:
+    """Inspect granular downstream readiness flags for one asset without loading ML models."""
+    service = _service_from_request(request, session)
+    asset = service.get_media(media_id)
+    status_dict = service.repo.compute_asset_processing_status(asset)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=MediaAssetProcessingStatusOut.model_validate(status_dict),
+    )
+
+
+@router.post(
+    "/{media_id}/captions",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SuccessResponse[MediaCaptionOut],
+    summary="Attach a manual caption onto an ingested media asset",
+)
+def add_media_caption(
+    media_id: str,
+    payload: MediaCaptionCreateRequest,
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[MediaCaptionOut]:
+    """Persist a verified caption and mark sparse lexical index stale if built."""
+    service = _service_from_request(request, session)
+    asset = service.get_media(media_id)
+    dataset_asset_id: str | None = None
+    if payload.dataset_id is not None:
+        membership, _ = service.repo.get_or_create_dataset_membership(
+            dataset_id=payload.dataset_id,
+            media_asset_id=asset.id,
+        )
+        dataset_asset_id = membership.id
+    row, created = service.repo.add_caption_if_missing(
+        media_asset_id=asset.id,
+        dataset_asset_id=dataset_asset_id,
+        caption=payload.caption,
+        language=payload.language,
+        source=payload.source,
+    )
+    if created:
+        service._mark_lexical_stale_if_built()
+    session.commit()
+    session.refresh(row)
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=serialize_caption(row),
+    )
+
+
+@router.post(
+    "/{media_id}/process",
+    response_model=SuccessResponse[MediaProcessResponseData],
+    summary="Orchestrate idempotent processing stages for an image or video asset",
+)
+def process_media_asset(
+    media_id: str,
+    request: Request,
+    response: Response,
+    payload: MediaProcessRequest | None = Body(default=None),
+    session: Session = Depends(get_db_session),
+) -> SuccessResponse[MediaProcessResponseData]:
+    """Execute or queue idempotent embedding, detection, video sampling, and index sync."""
+    req = payload or MediaProcessRequest()
+    service = _service_from_request(request, session)
+    asset = service.get_media(media_id)
+
+    options_dict = {
+        "generate_embedding": req.generate_embedding,
+        "detect_objects": req.detect_objects,
+        "generate_region_embeddings": req.generate_region_embeddings,
+        "sample_video_frames": req.sample_video_frames,
+        "generate_video_embeddings": req.generate_video_embeddings,
+        "sync_indexes": req.sync_indexes,
+        "create_missing_indexes": req.create_missing_indexes,
+        "force": req.force,
+        "model_id": req.model_id,
+    }
+    if req.run_in_background:
+        job_mgr = request.app.state.job_manager
+        job = job_mgr.submit_job(
+            job_type="media_processing",
+            media_asset_id=asset.id,
+            options=options_dict,
+            total_items=1,
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return SuccessResponse(
+            request_id=_request_id(request),
+            data=MediaProcessResponseData(
+                media_id=asset.id,
+                execution_mode="async_job",
+                job_id=job.id,
+                status=job.status,
+                stage_outcomes={},
+            ),
+        )
+
+    job = ProcessingJob(
+        id=str(uuid.uuid4()),
+        job_type="media_processing",
+        status="running",
+        media_asset_id=asset.id,
+        current_stage="initializing",
+        progress_percent=0.0,
+        payload_json=json.dumps(options_dict, ensure_ascii=True),
+        total_items=1,
+        started_at=datetime.now(UTC),
+    )
+    session.add(job)
+    session.commit()
+
+    orch = MediaProcessingOrchestrator(
+        session,
+        request.app.state.settings,
+        request.app.state.storage_paths,
+        request.app.state.encoder_registry,
+        request.app.state.index_registry,
+        detector_registry=request.app.state.detector_registry,
+    )
+    lock = request.app.state.ml_inference_lock
+    try:
+        with lock:
+            outcomes = orch.process_media_asset(
+                asset.id,
+                generate_embedding=req.generate_embedding,
+                detect_objects=req.detect_objects,
+                generate_region_embeddings=req.generate_region_embeddings,
+                sample_video_frames=req.sample_video_frames,
+                generate_video_embeddings=req.generate_video_embeddings,
+                sync_indexes=req.sync_indexes,
+                create_missing_indexes=req.create_missing_indexes,
+                force=req.force,
+                model_id=req.model_id,
+            )
+        job.processed_items = 1
+        job.successful_items = 1
+        job.progress_percent = 100.0
+        job.current_stage = "completed"
+        job.completed_at = datetime.now(UTC)
+        job.status = "completed"
+        job.result_summary_json = json.dumps(outcomes, ensure_ascii=True)
+        session.commit()
+    except Exception as exc:
+        job.processed_items = 1
+        job.failed_items = 1
+        job.status = "failed"
+        job.current_stage = "failed"
+        job.completed_at = datetime.now(UTC)
+        job.error_summary = json.dumps([str(exc)[:1000]], ensure_ascii=True)
+        session.commit()
+        raise
+
+    return SuccessResponse(
+        request_id=_request_id(request),
+        data=MediaProcessResponseData(
+            media_id=asset.id,
+            execution_mode="sync",
+            job_id=job.id,
+            status=job.status,
+            stage_outcomes=outcomes,
+        ),
     )
 
 
@@ -309,6 +600,14 @@ def get_media_content(
 
     start, end = parsed_range
     content_len = (end - start) + 1
+    safe_hdr_name = (
+        re.sub(
+            r"[^A-Za-z0-9._-]",
+            "_",
+            PureWindowsPath(PurePosixPath(asset.original_filename).name).name,
+        )
+        or "media"
+    )
     return StreamingResponse(
         _iter_file_range(file_path, start, end),
         status_code=status.HTTP_206_PARTIAL_CONTENT,
@@ -317,7 +616,7 @@ def get_media_content(
             "Content-Range": f"bytes {start}-{end}/{file_size}",
             "Content-Length": str(content_len),
             "Accept-Ranges": "bytes",
-            "Content-Disposition": f'inline; filename="{asset.original_filename}"',
+            "Content-Disposition": f'inline; filename="{safe_hdr_name}"',
         },
     )
 

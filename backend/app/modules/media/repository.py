@@ -13,9 +13,17 @@ from sqlalchemy.orm import Session, selectinload
 from backend.app.database.models import (
     Dataset,
     DatasetAsset,
+    DetectionRun,
+    LexicalDocument,
     MediaAsset,
     MediaCaption,
+    MediaEmbedding,
+    MediaRegion,
     ProcessingJob,
+    VectorIndex,
+    VectorIndexEntry,
+    VideoFrame,
+    VideoSegment,
 )
 
 
@@ -62,6 +70,9 @@ class MediaRepository:
         processing_status: str | None = None,
         source_type: str | None = None,
         dataset_id: str | None = None,
+        search_query: str | None = None,
+        sort_by: str = "created_at",
+        sort_order: str = "desc",
     ) -> tuple[list[MediaAsset], int]:
         base = select(MediaAsset)
         count_stmt = select(func.count(func.distinct(MediaAsset.id)))
@@ -83,13 +94,23 @@ class MediaRepository:
         if source_type is not None:
             base = base.where(MediaAsset.source_type == source_type)
             count_stmt = count_stmt.where(MediaAsset.source_type == source_type)
+        if search_query and search_query.strip():
+            pattern = f"%{search_query.strip()}%"
+            base = base.where(MediaAsset.original_filename.ilike(pattern))
+            count_stmt = count_stmt.where(MediaAsset.original_filename.ilike(pattern))
+
+        sort_columns = {
+            "created_at": MediaAsset.created_at,
+            "original_filename": MediaAsset.original_filename,
+            "file_size_bytes": MediaAsset.file_size_bytes,
+            "width": MediaAsset.width,
+        }
+        col = sort_columns.get(sort_by, MediaAsset.created_at)
+        order_expr = col.asc() if sort_order == "asc" else col.desc()
 
         total = int(self.session.execute(count_stmt).scalar_one())
         items_stmt = (
-            base.distinct()
-            .order_by(MediaAsset.created_at.desc(), MediaAsset.id.asc())
-            .limit(limit)
-            .offset(offset)
+            base.distinct().order_by(order_expr, MediaAsset.id.asc()).limit(limit).offset(offset)
         )
         items = list(self.session.execute(items_stmt).scalars().all())
         return items, total
@@ -300,6 +321,119 @@ class MediaRepository:
         if status is not None:
             stmt = stmt.where(ProcessingJob.status == status)
         return list(self.session.execute(stmt).scalars().all())
+
+    def list_jobs_paginated(
+        self,
+        *,
+        status: str | None = None,
+        job_type: str | None = None,
+        media_asset_id: str | None = None,
+        dataset_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[ProcessingJob], int, int]:
+        stmt = select(ProcessingJob)
+        cnt_stmt = select(func.count(ProcessingJob.id))
+        if status is not None:
+            stmt = stmt.where(ProcessingJob.status == status)
+            cnt_stmt = cnt_stmt.where(ProcessingJob.status == status)
+        if job_type is not None:
+            stmt = stmt.where(ProcessingJob.job_type == job_type)
+            cnt_stmt = cnt_stmt.where(ProcessingJob.job_type == job_type)
+        if media_asset_id is not None:
+            stmt = stmt.where(ProcessingJob.media_asset_id == media_asset_id)
+            cnt_stmt = cnt_stmt.where(ProcessingJob.media_asset_id == media_asset_id)
+        if dataset_id is not None:
+            stmt = stmt.where(ProcessingJob.dataset_id == dataset_id)
+            cnt_stmt = cnt_stmt.where(ProcessingJob.dataset_id == dataset_id)
+
+        total = int(self.session.execute(cnt_stmt).scalar_one())
+        active_cnt = int(
+            self.session.execute(
+                select(func.count(ProcessingJob.id)).where(
+                    ProcessingJob.status.in_(["queued", "running", "cancel_requested"])
+                )
+            ).scalar_one()
+        )
+        items = list(
+            self.session.execute(
+                stmt.order_by(ProcessingJob.created_at.desc(), ProcessingJob.id.asc())
+                .limit(limit)
+                .offset(offset)
+            )
+            .scalars()
+            .all()
+        )
+        return items, total, active_cnt
+
+    def compute_asset_processing_status(self, asset: MediaAsset) -> dict[str, Any]:
+        """Compute lightweight embedding, detection, video, lexical, and index states."""
+        emb_count = int(
+            self.session.execute(
+                select(func.count(MediaEmbedding.id)).where(
+                    MediaEmbedding.media_asset_id == asset.id,
+                    MediaEmbedding.processing_status == "ready",
+                )
+            ).scalar_one()
+        )
+        region_count = int(
+            self.session.execute(
+                select(func.count(MediaRegion.id)).where(
+                    MediaRegion.parent_media_asset_id == asset.id
+                )
+            ).scalar_one()
+        )
+        det_ready = (
+            int(
+                self.session.execute(
+                    select(func.count(DetectionRun.id)).where(
+                        DetectionRun.media_asset_id == asset.id,
+                        DetectionRun.processing_status == "ready",
+                    )
+                ).scalar_one()
+            )
+            > 0
+        )
+        vf_count = int(
+            self.session.execute(
+                select(func.count(VideoFrame.id)).where(VideoFrame.media_asset_id == asset.id)
+            ).scalar_one()
+        )
+        vs_count = int(
+            self.session.execute(
+                select(func.count(VideoSegment.id)).where(VideoSegment.media_asset_id == asset.id)
+            ).scalar_one()
+        )
+        lex_exists = (
+            self.session.execute(
+                select(LexicalDocument.id).where(LexicalDocument.media_asset_id == asset.id)
+            ).scalar_one_or_none()
+            is not None
+        )
+        idx_rows = list(
+            self.session.execute(
+                select(VectorIndex.index_domain, VectorIndex.status, VectorIndexEntry.sync_state)
+                .join(VectorIndexEntry, VectorIndexEntry.index_id == VectorIndex.id)
+                .where(VectorIndexEntry.media_asset_id == asset.id)
+            ).all()
+        )
+        indexed_domains = sorted({str(dom) for dom, _st, _ss in idx_rows})
+        stale_count = sum(1 for _dom, st, ss in idx_rows if st == "stale" or ss == "stale")
+        return {
+            "media_id": asset.id,
+            "media_type": asset.media_type,
+            "file_processing_status": asset.processing_status,
+            "embedding_ready": emb_count > 0,
+            "embedding_count": emb_count,
+            "detection_ready": det_ready,
+            "region_count": region_count,
+            "video_processed": vf_count > 0 or vs_count > 0,
+            "video_frame_count": vf_count,
+            "video_segment_count": vs_count,
+            "lexical_indexed": lex_exists,
+            "indexed_domains": indexed_domains,
+            "stale_index_count": stale_count,
+        }
 
     # ------------------------------------------------------------------
     # Computed statistics & cross-split duplicate detection

@@ -238,7 +238,7 @@ class MediaCaption(Base):
 
 
 class ProcessingJob(Base):
-    """Tracks bounded local ingestion, validation, and verification jobs."""
+    """Tracks local ingestion, media processing, indexing, and background worker jobs."""
 
     __tablename__ = "processing_jobs"
     __table_args__ = (
@@ -248,7 +248,13 @@ class ProcessingJob(Base):
         CheckConstraint("failed_items >= 0", name="failed_items_non_negative"),
         CheckConstraint("skipped_items >= 0", name="skipped_items_non_negative"),
         CheckConstraint(
-            "status IN ('pending', 'running', 'completed', 'completed_with_errors', 'failed')",
+            "progress_percent >= 0.0 AND progress_percent <= 100.0",
+            name="progress_percent_bounds",
+        ),
+        CheckConstraint(
+            "status IN ("
+            "'pending', 'queued', 'running', 'cancel_requested', "
+            "'cancelled', 'interrupted', 'completed', 'completed_with_errors', 'failed')",
             name="valid_job_status",
         ),
     )
@@ -256,6 +262,28 @@ class ProcessingJob(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
     job_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    media_asset_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("media_assets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    dataset_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("datasets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    parent_job_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("processing_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    current_stage: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    progress_percent: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    result_summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     total_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     processed_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     successful_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -267,6 +295,13 @@ class ProcessingJob(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=_utc_now, onupdate=_utc_now
+    )
 
 
 class MLModel(Base):

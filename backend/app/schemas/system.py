@@ -95,6 +95,14 @@ class StorageStatusSchema(BaseModel):
     foreign_keys_enabled: bool
 
 
+class WorkerStatusSchema(BaseModel):
+    """Local background worker and inference serialization status."""
+
+    max_workers: int
+    max_queue_size: int
+    shutting_down: bool
+
+
 class SystemInfoData(BaseModel):
     """Safe application, hardware, and execution status returned by /v1/system/info."""
 
@@ -103,3 +111,4 @@ class SystemInfoData(BaseModel):
     execution: ExecutionInfoSchema
     hardware: HardwareInfoSchema
     storage: StorageStatusSchema
+    worker: WorkerStatusSchema | None = None
