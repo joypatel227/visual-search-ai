@@ -29,3 +29,11 @@ if (typeof URL.revokeObjectURL !== "function") {
   URL.revokeObjectURL = vi.fn();
 }
 
+if (typeof globalThis.ResizeObserver !== "function") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+

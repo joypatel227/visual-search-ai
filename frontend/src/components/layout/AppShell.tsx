@@ -6,21 +6,18 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
-  BarChart3,
-  Cpu,
-  Database,
   FolderKanban,
-  GraduationCap,
   Images,
-  Layers,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Search,
-  Settings as SettingsIcon,
   Sun,
   X,
+  ChevronRight,
+  Compass,
 } from "lucide-react";
 import { api } from "@/lib/api/endpoints";
 import { cn } from "@/lib/utils";
@@ -39,16 +36,7 @@ const WORKSPACE_NAV: NavItem[] = [
   { href: "/processing", label: "Processing Jobs", icon: Activity },
 ];
 
-const ENGINE_NAV: NavItem[] = [
-  { href: "/indexes", label: "Indexes", icon: Layers },
-  { href: "/models", label: "AI Models", icon: Cpu },
-  { href: "/evaluation", label: "Evaluation", icon: BarChart3 },
-  { href: "/training", label: "Training", icon: GraduationCap },
-  { href: "/system", label: "System", icon: Database },
-  { href: "/settings", label: "Settings", icon: SettingsIcon },
-];
-
-const ALL_NAV = [...WORKSPACE_NAV, ...ENGINE_NAV];
+const ALL_NAV = [...WORKSPACE_NAV];
 
 function resolvePageTitle(pathname: string): string {
   if (pathname === "/") return "Search Workspace";
@@ -86,7 +74,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   const activeJobCount = jobsPollQuery.data?.active_job_count ?? 0;
-  const backendOnline = healthQuery.isSuccess && healthQuery.data?.status === "ready";
   const backendOffline = healthQuery.isError;
   const pageTitle = resolvePageTitle(pathname);
 
@@ -105,9 +92,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     collapsed: boolean,
     onNavigate?: () => void,
   ) => (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       {!collapsed ? (
-        <p className="px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+        <p className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
           {title}
         </p>
       ) : (
@@ -125,16 +112,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             title={collapsed ? item.label : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors duration-150",
-              collapsed ? "justify-center" : "",
+              "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              collapsed ? "justify-center px-2" : "",
               active
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)] border border-transparent",
+                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-panel)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/80 hover:text-[var(--text-primary)] border border-transparent",
             )}
           >
             <Icon
               className={cn(
-                "h-4 w-4 shrink-0",
+                "h-4 w-4 shrink-0 transition-colors",
                 active ? "text-[var(--accent)]" : "text-[var(--text-muted)]",
               )}
             />
@@ -163,46 +150,72 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         aria-label="Primary navigation"
         className={cn(
-          "hidden md:flex shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] transition-[width] duration-200",
-          sidebarCollapsed ? "w-14" : "w-56",
+          "hidden md:sticky md:top-0 md:flex md:h-screen shrink-0 flex-col overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/90 backdrop-blur-md transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          sidebarCollapsed ? "w-16" : "w-64",
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b border-[var(--border-subtle)] px-3">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 overflow-hidden"
-            aria-label="Visual Search AI home"
+        <div className="p-3 pb-2">
+          <div
+            className={cn(
+              "flex items-center justify-between rounded-xl bg-[var(--ink-pill)] text-[var(--ink-pill-fg)] shadow-sm transition-all",
+              sidebarCollapsed ? "justify-center p-2" : "px-3 py-2.5",
+            )}
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)]">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect x="2" y="2" width="5" height="5" rx="1" stroke="#A0BBFF" strokeWidth="1.4" />
-                <rect x="9" y="2" width="5" height="5" rx="1" stroke="#71717A" strokeWidth="1.2" />
-                <rect x="2" y="9" width="5" height="5" rx="1" stroke="#71717A" strokeWidth="1.2" />
-                <circle cx="11.5" cy="11.5" r="2.5" stroke="#5BAF89" strokeWidth="1.4" />
-              </svg>
-            </span>
-            {!sidebarCollapsed ? (
-              <div className="min-w-0">
-                <p className="truncate text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">
+            <Link
+              href="/"
+              className="flex items-center gap-2.5 overflow-hidden"
+              aria-label="Visual Search AI home"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/12">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+                  <rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.2" />
+                  <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.2" />
+                  <circle cx="11.5" cy="11.5" r="2.5" stroke="#5BAF89" strokeWidth="1.5" />
+                </svg>
+              </span>
+              {!sidebarCollapsed ? (
+                <span className="truncate text-[13px] font-semibold tracking-tight">
                   Visual Search AI
-                </p>
-                <p className="truncate text-[10px] text-[var(--text-muted)]">
-                  Search beyond words.
-                </p>
-              </div>
-            ) : null}
-          </Link>
+                </span>
+              ) : null}
+            </Link>
+          </div>
+
+          {!sidebarCollapsed ? (
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <Link
+                href="/datasets"
+                className="group flex flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs font-medium text-[var(--text-primary)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[var(--shadow-panel)]"
+              >
+                <Compass className="h-4 w-4 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--accent)]" />
+                <div className="mt-2 flex items-center justify-between">
+                  <span>Datasets</span>
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                </div>
+              </Link>
+              <Link
+                href="/library"
+                className="group flex flex-col justify-between rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/70 p-2.5 text-xs font-medium text-[var(--text-primary)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-[var(--bg-surface)]"
+              >
+                <Images className="h-4 w-4 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--accent)]" />
+                <div className="mt-2 flex items-center justify-between">
+                  <span>Upload</span>
+                  <Plus className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                </div>
+              </Link>
+            </div>
+          ) : null}
         </div>
 
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-2">
           {renderNavSection("Workspace", WORKSPACE_NAV, sidebarCollapsed)}
-          {renderNavSection("Engine & Research", ENGINE_NAV, sidebarCollapsed)}
         </nav>
 
         <div className="border-t border-[var(--border-subtle)] p-2">
@@ -245,7 +258,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
               {renderNavSection("Workspace", WORKSPACE_NAV, false, () => setMobileNavOpen(false))}
-              {renderNavSection("Engine & Research", ENGINE_NAV, false, () => setMobileNavOpen(false))}
             </nav>
           </aside>
         </div>
@@ -278,37 +290,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="tabular-nums">{activeJobCount} running</span>
               </Link>
             ) : null}
-
-            <Link
-              href="/system"
-              title="Inspect local backend connection and system status"
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                backendOnline
-                  ? "border-[var(--success)]/30 bg-[var(--success-muted)] text-[var(--success)]"
-                  : backendOffline
-                    ? "border-[var(--error)]/40 bg-[var(--error-muted)] text-[var(--error)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]",
-              )}
-            >
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  backendOnline
-                    ? "bg-[var(--success)]"
-                    : backendOffline
-                      ? "bg-[var(--error)]"
-                      : "bg-[var(--warning)]",
-                )}
-              />
-              <span className="hidden sm:inline">
-                {backendOnline
-                  ? "Local API ready"
-                  : backendOffline
-                    ? "Backend offline"
-                    : "Connecting..."}
-              </span>
-            </Link>
 
             <button
               type="button"

@@ -84,7 +84,7 @@ const DEFAULT_COMPOSER: SearchComposerState = {
   compositionStrategy: "weighted_embedding",
   videoScoreAggregation: "max_frame",
   enableDiversity: false,
-  enableNoMatchThreshold: false,
+  enableNoMatchThreshold: true,
   allowStale: false,
   explain: true,
 };
@@ -96,7 +96,7 @@ function revokeIfNeeded(ref: VisualReferenceState | null) {
 }
 
 export const useWorkspaceStore = create<WorkspaceStoreState>((set) => ({
-  theme: "dark",
+  theme: "light",
   sidebarCollapsed: false,
   defaultTopK: 12,
   resultViewMode: "grid",

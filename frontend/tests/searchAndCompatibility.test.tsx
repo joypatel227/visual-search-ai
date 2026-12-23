@@ -79,5 +79,32 @@ describe("Search Composer & Mode Compatibility", () => {
     expect(useWorkspaceStore.getState().composer.mode).toBe("object");
     expect(["image", "region"]).toContain(useWorkspaceStore.getState().composer.target);
   });
+
+  it("opens Ref Image picker and attaches a valid image loaded from URL", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "content-type": "image/png" },
+      }),
+    );
+
+    render(
+      <SearchComposer
+        datasets={[]}
+        isSearching={false}
+        onSubmitSearch={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Ref Image/i }));
+    const urlInput = screen.getByLabelText(/Load from Image URL/i);
+    await user.type(urlInput, "http://127.0.0.1:8000/v1/media/sample/content");
+    await user.click(screen.getByRole("button", { name: "Load URL" }));
+
+    expect(await screen.findByText(/Matched against|Temporary query upload only/i)).toBeInTheDocument();
+    expect(useWorkspaceStore.getState().composer.reference?.kind).toBe("upload");
+    vi.restoreAllMocks();
+  });
 });
 

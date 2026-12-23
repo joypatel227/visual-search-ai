@@ -28,8 +28,8 @@ export function ProcessMediaDialog({
 }) {
   const [open, setOpen] = React.useState(false);
   const [generateEmbedding, setGenerateEmbedding] = React.useState(true);
-  const [detectObjects, setDetectObjects] = React.useState(false);
-  const [generateRegionEmbeddings, setGenerateRegionEmbeddings] = React.useState(false);
+  const [detectObjects, setDetectObjects] = React.useState(true);
+  const [generateRegionEmbeddings, setGenerateRegionEmbeddings] = React.useState(true);
   const [sampleVideoFrames, setSampleVideoFrames] = React.useState(true);
   const [generateVideoEmbeddings, setGenerateVideoEmbeddings] = React.useState(true);
   const [syncIndexes, setSyncIndexes] = React.useState(true);

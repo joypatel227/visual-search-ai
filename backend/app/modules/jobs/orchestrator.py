@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import Settings
 from backend.app.core.exceptions import NotFoundError
 from backend.app.core.storage import StoragePaths
-from backend.app.database.models import LexicalIndexState, VectorIndex
+from backend.app.database.models import LexicalIndexState, RegionEmbedding, VectorIndex
 from backend.app.modules.detection.service import DetectionAndRegionService
 from backend.app.modules.embeddings.service import EmbeddingService
 from backend.app.modules.media.repository import MediaRepository
@@ -329,18 +329,25 @@ class MediaProcessingOrchestrator:
 
         if sync_indexes:
             self._check_cancel(should_cancel)
+            has_images = any(a.media_type == "image" for a in assets)
+            has_videos = any(a.media_type == "video" for a in assets)
             domains: list[str] = []
-            if generate_embeddings:
+            if generate_embeddings and has_images:
                 domains.append("image")
-            if detect_objects or generate_region_embeddings:
+            has_existing_regions = (
+                has_images
+                and self.session.execute(select(RegionEmbedding.id).limit(1)).scalar_one_or_none()
+                is not None
+            )
+            if (detect_objects or generate_region_embeddings or has_existing_regions) and has_images:
                 domains.append("region")
-            if process_videos:
+            if process_videos and has_videos:
                 domains.extend(["video_frame", "video_segment"])
             if domains:
                 self._sync_relevant_indexes(
                     domains=tuple(dict.fromkeys(domains)),
                     model_id=None,
-                    create_missing_indexes=False,
+                    create_missing_indexes=True,
                 )
 
         if on_progress:

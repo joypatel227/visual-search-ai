@@ -43,6 +43,8 @@ body {
 body {
   min-height: 100vh;
   overflow-x: hidden;
+  background-image: var(--bg-canvas-wash);
+  background-attachment: fixed;
 }
 
 :focus-visible {

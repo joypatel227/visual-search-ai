@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Database,
   LayoutGrid,
   List,
   Search as SearchIcon,
   Upload,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { DomainGraphic } from "@/components/search/BrandVisuals";
 import { api } from "@/lib/api/endpoints";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { formatDurationMs } from "@/lib/formatting/format";
@@ -236,6 +236,7 @@ function SearchWorkspaceInner() {
         profiles={profilesQuery.data}
         datasets={datasetsQuery.data?.items ?? []}
         isSearching={searchMutation.isPending}
+        compactHero={Boolean(searchResult || searchMutation.isPending)}
         onSubmitSearch={() => searchMutation.mutate()}
         onCancelSearch={() => abortRef.current?.abort()}
       />
@@ -340,14 +341,26 @@ function SearchWorkspaceInner() {
           {searchResult.results.length === 0 ? (
             <EmptyState
               icon={SearchIcon}
-              title="No indexed results matched this query"
-              description="Try relaxing negative preferences, broadening terms, enabling stale index search in Options, or verifying indexes exist for this target domain."
-              actionLabel={composer.allowStale ? "Switch to Auto mode" : "Enable allow stale"}
+              title={
+                composer.query.trim()
+                  ? `No results found for "${composer.query.trim()}"`
+                  : "No indexed results matched this query"
+              }
+              description="No indexed media met the relevance threshold. Try different keywords, switch search modes, or turn off 'No-match gate' in Options to inspect low-similarity candidates."
+              actionLabel={
+                composer.enableNoMatchThreshold
+                  ? "Show low-similarity results"
+                  : composer.allowStale
+                    ? "Switch to Auto mode"
+                    : "Enable allow stale"
+              }
               onAction={() => {
-                if (!composer.allowStale) {
+                if (composer.enableNoMatchThreshold) {
+                  updateComposer({ enableNoMatchThreshold: false });
+                } else if (!composer.allowStale) {
                   updateComposer({ allowStale: true });
                 } else {
-                  updateComposer({ mode: "auto", min_score: undefined } as Partial<typeof composer>);
+                  updateComposer({ mode: "auto" });
                 }
               }}
             />
@@ -379,65 +392,103 @@ function SearchWorkspaceInner() {
           )}
         </section>
       ) : (
-        <section className="grid gap-4 md:grid-cols-3">
-          <Panel className="p-4">
-            <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-              <Database className="h-4 w-4 text-[var(--accent)]" />
-              Local Vector Inventory
-            </div>
-            {capsQuery.isLoading ? (
-              <SkeletonBlock className="h-14" />
-            ) : totalIndexedVectors === 0 ? (
-              <div className="space-y-2 text-xs text-[var(--text-secondary)]">
-                <p>No vectors are currently built in active local indexes.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href="/library"
-                    className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
-                  >
-                    <Upload className="h-3 w-3" />
-                    Upload & Process Media
-                  </Link>
-                  <Link
-                    href="/indexes"
-                    className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)]"
-                  >
-                    Inspect Indexes
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {Object.entries(capsQuery.data?.indexed_vectors_by_domain ?? {}).map(([dom, cnt]) => (
-                  <div
-                    key={dom}
-                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-1.5"
-                  >
-                    <span className="block text-[10px] text-[var(--text-muted)]">{dom}</span>
-                    <span className="font-mono font-semibold tabular-nums">{cnt}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
+        <section className="mx-auto w-full max-w-[980px] space-y-4 pt-1">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-xs font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
+              Indexed Visual Domains
+            </h3>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Click a domain to focus your search
+            </span>
+          </div>
 
-          <Panel className="p-4 md:col-span-2">
-            <p className="text-xs font-semibold text-[var(--text-primary)]">
-              Active Engine Capabilities & Scientific Boundaries
-            </p>
-            <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
-              {(capsQuery.data?.limitations ?? [
-                "Offline CLIP ViT-B/32 & RT-DETR R18vd inference executes strictly on local CPU via exact NumPy indexes.",
-                "Similarity scores are uncalibrated ranking signals rather than calibrated match probabilities.",
-                "2D spatial constraints evaluate image bounding boxes without 3D depth estimation.",
-              ]).map((lim, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--text-muted)]" />
-                  <span>{lim}</span>
-                </li>
+          {capsQuery.isLoading ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <SkeletonBlock key={i} className="h-24 rounded-2xl" />
               ))}
-            </ul>
-          </Panel>
+            </div>
+          ) : totalIndexedVectors === 0 ? (
+            <Panel className="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5 shadow-[var(--shadow-panel)]">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
+                  No indexed media yet
+                </p>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Upload images or videos in Media Library to start searching locally.
+                </p>
+              </div>
+              <Link
+                href="/library"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--ink-pill)] px-3.5 py-2 text-xs font-medium text-[var(--ink-pill-fg)] hover:opacity-90"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Upload Media
+              </Link>
+            </Panel>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {(
+                [
+                  {
+                    domain: "image",
+                    target: "image" as const,
+                    title: "Full Images",
+                    hint: "Scenes & photos",
+                  },
+                  {
+                    domain: "region",
+                    target: "region" as const,
+                    title: "Object Regions",
+                    hint: "Detected items",
+                  },
+                  {
+                    domain: "video_frame",
+                    target: "video_frame" as const,
+                    title: "Video Frames",
+                    hint: "Exact moments",
+                  },
+                  {
+                    domain: "video_segment",
+                    target: "video_segment" as const,
+                    title: "Video Clips",
+                    hint: "Time segments",
+                  },
+                ] as const
+              ).map((item) => {
+                const count = capsQuery.data?.indexed_vectors_by_domain?.[item.domain] ?? 0;
+                const selected = composer.target === item.target;
+                return (
+                  <motion.button
+                    key={item.domain}
+                    type="button"
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.98 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    onClick={() => updateComposer({ target: item.target })}
+                    className={`group flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? "border-[var(--accent)]/55 bg-[var(--bg-surface)] shadow-[var(--shadow-panel)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] hover:shadow-[var(--shadow-panel)]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <DomainGraphic domain={item.domain} />
+                      <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
+                        {count}
+                      </span>
+                    </div>
+                    <div className="mt-3">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
+                        {item.title}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">{item.hint}</p>
+                    </div>
+                  </motion.button>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

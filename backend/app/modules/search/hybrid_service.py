@@ -1624,7 +1624,7 @@ class HybridSearchService:
             min_conf_thresh = (
                 self.settings.hybrid_no_match_min_dense_score
                 if self.settings.hybrid_no_match_min_dense_score is not None
-                else 0.20
+                else 0.235
             )
 
         confidence = evaluate_retrieval_confidence(
@@ -1638,11 +1638,28 @@ class HybridSearchService:
         if confidence.no_match_triggered and confidence.no_match_reason:
             limitations.append(confidence.no_match_reason)
 
-        # 8. Assemble Final Results
+        # 8. Assemble Final Results (filtering weak tail items when threshold gate is active)
         hits: list[HybridHitBundle] = []
         if not confidence.no_match_triggered or min_conf_thresh is None:
+            filtered_order = []
+            for idx, entry in enumerate(selected_order):
+                mid = entry[0]
+                if min_conf_thresh is not None and options.enable_no_match_threshold:
+                    item_sem = sem_scores_for_conf[idx]
+                    fv = fv_by_media.get(mid)
+                    has_strong_lex = bool(
+                        fv is not None
+                        and (
+                            fv.feature_values.get("exact_filename_match", 0.0) >= 0.9
+                            or fv.feature_values.get("caption_phrase_match", 0.0) >= 0.9
+                        )
+                    )
+                    if not has_strong_lex and (item_sem is None or item_sem < min_conf_thresh):
+                        continue
+                filtered_order.append(entry)
+
             for final_rank_idx, (mid, rel_sc, mmr_sc, max_sim_sel) in enumerate(
-                selected_order, start=1
+                filtered_order, start=1
             ):
                 ctx = media_contexts[mid]
                 fc = fused_by_media[mid]

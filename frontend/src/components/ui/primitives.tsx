@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function Button({
@@ -74,18 +75,190 @@ export function Textarea({
   );
 }
 
+interface ParsedSelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+function parseOptionChildren(children: React.ReactNode): ParsedSelectOption[] {
+  const out: ParsedSelectOption[] = [];
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return;
+    if (child.type === React.Fragment) {
+      const fragProps = child.props as { children?: React.ReactNode };
+      out.push(...parseOptionChildren(fragProps.children));
+      return;
+    }
+    const props = child.props as {
+      value?: string | number;
+      disabled?: boolean;
+      children?: React.ReactNode;
+    };
+    const label = React.Children.toArray(props.children)
+      .map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : ""))
+      .join("");
+    const val = props.value !== undefined ? String(props.value) : label;
+    out.push({
+      value: val,
+      label: label || val,
+      disabled: Boolean(props.disabled),
+    });
+  });
+  return out;
+}
+
 export function Select({
   className,
-  ...props
+  children,
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  id,
+  "aria-label": ariaLabel,
 }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  const options = React.useMemo(() => parseOptionChildren(children), [children]);
+  const [internalVal, setInternalVal] = React.useState<string>(() =>
+    defaultValue !== undefined ? String(defaultValue) : options[0]?.value ?? "",
+  );
+  const currentValue = value !== undefined ? String(value) : internalVal;
+  const selectedOption =
+    options.find((o) => o.value === currentValue) ?? options[0] ?? null;
+
+  const [open, setOpen] = React.useState(false);
+  const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties | null>(null);
+  const listboxId = React.useId();
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const listboxRef = React.useRef<HTMLDivElement>(null);
+
+  const updateMenuPosition = React.useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 220 && rect.top > 220;
+    const maxWidth = Math.min(320, window.innerWidth - 16);
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - Math.max(210, rect.width) - 8);
+    setMenuStyle({
+      position: "fixed",
+      left,
+      minWidth: Math.max(210, rect.width),
+      maxWidth,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+    });
+  }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+    const onPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!listboxRef.current || !listboxRef.current.contains(target))
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setOpen(false);
+    };
+    const onViewportChange = () => updateMenuPosition();
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
+  }, [open, updateMenuPosition]);
+
+  const selectValue = (nextVal: string) => {
+    if (value === undefined) setInternalVal(nextVal);
+    onChange?.({
+      target: { value: nextVal },
+      currentTarget: { value: nextVal },
+    } as React.ChangeEvent<HTMLSelectElement>);
+    setOpen(false);
+  };
+
   return (
-    <select
-      className={cn(
-        "h-9 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
+    <div ref={containerRef} className="relative inline-block">
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-controls={listboxId}
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "inline-flex h-9 items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] shadow-2xs transition-all duration-150 hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
+          className,
+        )}
+      >
+        <span className="truncate">{selectedOption?.label ?? "Select..."}</span>
+        <ChevronDown
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-200",
+            open ? "rotate-180 text-[var(--text-primary)]" : "",
+          )}
+        />
+      </button>
+
+      {open && menuStyle && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={listboxRef}
+              id={listboxId}
+              role="listbox"
+              aria-label={ariaLabel}
+              data-select-listbox="true"
+              style={menuStyle}
+              className="pointer-events-auto z-[200] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-md"
+            >
+              <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                {options.map((opt, idx) => {
+                  const isSelected = opt.value === currentValue;
+                  return (
+                    <button
+                      key={`${opt.value}-${idx}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={opt.disabled}
+                      onClick={() => {
+                        if (!opt.disabled) selectValue(opt.value);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors",
+                        opt.disabled
+                          ? "cursor-not-allowed text-[var(--text-muted)] opacity-45"
+                          : isSelected
+                            ? "bg-[var(--accent-muted)] font-semibold text-[var(--accent)] cursor-pointer"
+                            : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer",
+                      )}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      {isSelected ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
   );
 }
 
@@ -218,8 +391,20 @@ export function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
       <DialogPrimitive.Content
+        onPointerDownOutside={(ev) => {
+          const target = ev.target as HTMLElement | null;
+          if (target?.closest?.('[data-select-listbox="true"]')) {
+            ev.preventDefault();
+          }
+        }}
+        onFocusOutside={(ev) => {
+          const target = ev.target as HTMLElement | null;
+          if (target?.closest?.('[data-select-listbox="true"]')) {
+            ev.preventDefault();
+          }
+        }}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 w-[min(94vw,540px)] max-h-[88vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-panel)] focus:outline-none",
+          "fixed top-1/2 left-1/2 z-50 w-[min(94vw,540px)] max-h-[88vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-floating)] focus:outline-none",
           className,
         )}
       >

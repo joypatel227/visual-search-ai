@@ -44,8 +44,8 @@ export default function DatasetDetailPage() {
   const [processOpen, setProcessOpen] = React.useState(false);
   const [procOpts, setProcOpts] = React.useState({
     generate_embeddings: true,
-    detect_objects: false,
-    generate_region_embeddings: false,
+    detect_objects: true,
+    generate_region_embeddings: true,
     process_videos: true,
     sync_indexes: true,
     force: false,
