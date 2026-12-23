@@ -55,6 +55,13 @@ eval = [
 [project.scripts]
 vsa-ingest = "pipelines.ingestion.cli:main"
 vsa-embed = "pipelines.indexing.cli:main"
+vsa-search = "pipelines.indexing.search_cli:main"
+vsa-objects = "pipelines.indexing.object_cli:main"
+vsa-compose = "pipelines.indexing.compositional_cli:main"
+vsa-video = "pipelines.video.cli:main"
+vsa-hybrid = "pipelines.hybrid.cli:main"
+vsa-eval = "pipelines.evaluation.cli:main"
+vsa-train = "pipelines.training.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

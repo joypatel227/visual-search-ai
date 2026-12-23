@@ -27,6 +27,7 @@ from ml.encoders.base import (
 from ml.encoders.model_manager import (
     LocalModelStatus,
     configure_hf_environment,
+    get_approved_model_spec,
     inspect_local_artifacts,
     require_local_artifacts,
 )
@@ -129,7 +130,7 @@ class CLIPMultimodalEncoder(MultimodalEncoder):
             configure_hf_environment(self.models_dir, offline_mode=True)
 
             import torch
-            from transformers import CLIPModel, CLIPProcessor
+            from transformers import AutoModel, AutoProcessor, CLIPModel, CLIPProcessor
 
             try:
                 selection = resolve_inference_execution(
@@ -146,17 +147,32 @@ class CLIPMultimodalEncoder(MultimodalEncoder):
                 torch.float16 if selection.selected_precision == "fp16" else torch.float32
             )
 
-            processor = CLIPProcessor.from_pretrained(
-                str(status.local_dir),
-                local_files_only=True,
-                trust_remote_code=False,
-            )
-            model = CLIPModel.from_pretrained(
-                str(status.local_dir),
-                local_files_only=True,
-                trust_remote_code=False,
-                use_safetensors=use_safetensors,
-            )
+            spec = get_approved_model_spec(self.model_identifier)
+            is_siglip = spec.model_family in {"SigLIP", "SigLIP2"}
+            if is_siglip:
+                processor = AutoProcessor.from_pretrained(
+                    str(status.local_dir),
+                    local_files_only=True,
+                    trust_remote_code=False,
+                )
+                model = AutoModel.from_pretrained(
+                    str(status.local_dir),
+                    local_files_only=True,
+                    trust_remote_code=False,
+                    use_safetensors=use_safetensors,
+                )
+            else:
+                processor = CLIPProcessor.from_pretrained(
+                    str(status.local_dir),
+                    local_files_only=True,
+                    trust_remote_code=False,
+                )
+                model = CLIPModel.from_pretrained(
+                    str(status.local_dir),
+                    local_files_only=True,
+                    trust_remote_code=False,
+                    use_safetensors=use_safetensors,
+                )
             model.eval()
             model.to(device=torch.device(selection.selected_device), dtype=target_dtype)
 
@@ -170,7 +186,10 @@ class CLIPMultimodalEncoder(MultimodalEncoder):
             self._tokenizer = processor.tokenizer
             self._artifact_status = status
             self._device_selection = selection
-            self._embedding_dim = int(getattr(cfg, "projection_dim", 512))
+            proj_dim = getattr(cfg, "projection_dim", None) or getattr(
+                text_cfg, "hidden_size", spec.expected_embedding_dim
+            )
+            self._embedding_dim = int(proj_dim)
             self._image_input_size = (
                 int(vision_cfg.image_size) if getattr(vision_cfg, "image_size", None) else None
             )
@@ -380,24 +399,32 @@ class CLIPMultimodalEncoder(MultimodalEncoder):
                     )
                 truncated_flags.append(tok_len > max_ctx)
 
+            spec = get_approved_model_spec(self.model_identifier)
+            pad_mode: bool | str = (
+                "max_length" if spec.model_family in {"SigLIP", "SigLIP2"} else True
+            )
             encoded_inputs = self._tokenizer(
                 cleaned_texts,
-                padding=True,
+                padding=pad_mode,
                 truncation=True,
                 max_length=max_ctx,
                 return_tensors="pt",
             )
             input_ids = encoded_inputs["input_ids"].to(device=device)
-            attention_mask = encoded_inputs["attention_mask"].to(device=device)
+            attention_mask = (
+                encoded_inputs["attention_mask"].to(device=device)
+                if "attention_mask" in encoded_inputs
+                else None
+            )
 
             self._synchronize_if_cuda()
             started = time.perf_counter()
             try:
                 with torch.inference_mode():
-                    raw_out = self._model.get_text_features(
-                        input_ids=input_ids,
-                        attention_mask=attention_mask,
-                    )
+                    text_kwargs = {"input_ids": input_ids}
+                    if attention_mask is not None:
+                        text_kwargs["attention_mask"] = attention_mask
+                    raw_out = self._model.get_text_features(**text_kwargs)
                     feat_tensor = extract_projected_tensor(raw_out, torch_module=torch)
                     vectors = feat_tensor.detach().to(device="cpu", dtype=torch.float32).numpy()
             except torch.OutOfMemoryError as exc:

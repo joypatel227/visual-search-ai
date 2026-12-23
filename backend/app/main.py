@@ -18,12 +18,27 @@ from backend.app.core.middleware import RequestIDMiddleware
 from backend.app.core.storage import initialize_storage
 from backend.app.database.session import DatabaseManager
 from backend.app.modules.datasets_router import router as datasets_router
+from backend.app.modules.detection.router import (
+    detectors_router,
+    media_detection_router,
+    regions_router,
+)
 from backend.app.modules.embeddings.router import embeddings_router, models_router
 from backend.app.modules.health import router as health_router
 from backend.app.modules.jobs_router import router as jobs_router
 from backend.app.modules.media.router import router as media_router
+from backend.app.modules.search.compositional_router import compositional_router
+from backend.app.modules.search.hybrid_router import hybrid_router, lexical_router
+from backend.app.modules.search.router import indexes_router, search_router
 from backend.app.modules.system import router as system_router
+from backend.app.modules.video.router import (
+    video_frames_router,
+    video_media_router,
+    video_search_router,
+)
+from ml.detection.registry import DetectorRegistry
 from ml.encoders.registry import EncoderRegistry
+from ml.retrieval.factory import LoadedIndexRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +64,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             storage_paths.models_dir,
             storage_paths.storage_dir,
         )
+        detector_registry = DetectorRegistry(
+            resolved_settings,
+            storage_paths.models_dir,
+            storage_paths.storage_dir,
+        )
+        index_registry = LoadedIndexRegistry(
+            max_loaded=resolved_settings.max_loaded_indexes,
+        )
 
         application.state.settings = resolved_settings
         application.state.storage_paths = storage_paths
         application.state.hardware = hardware
         application.state.db = db_manager
         application.state.encoder_registry = encoder_registry
+        application.state.detector_registry = detector_registry
+        application.state.index_registry = index_registry
 
         logger.info(
             "Startup complete (env=%s, device=%s, db_connected=%s, fk_enabled=%s)",
@@ -66,6 +91,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            index_registry.clear()
+            detector_registry.unload_all()
             encoder_registry.unload_all()
             db_manager.dispose()
             logger.info("Shutdown complete.")
@@ -95,11 +122,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(system_router)
+    application.include_router(video_media_router)
+    application.include_router(media_detection_router)
     application.include_router(media_router)
     application.include_router(datasets_router)
     application.include_router(jobs_router)
+    application.include_router(detectors_router)
+    application.include_router(regions_router)
+    application.include_router(video_frames_router)
     application.include_router(models_router)
     application.include_router(embeddings_router)
+    application.include_router(indexes_router)
+    application.include_router(video_search_router)
+    application.include_router(compositional_router)
+    application.include_router(hybrid_router)
+    application.include_router(lexical_router)
+    application.include_router(search_router)
 
     return application
 

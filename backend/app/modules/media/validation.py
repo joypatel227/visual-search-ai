@@ -16,6 +16,15 @@ from ml.preprocessing.image import (
     ImageProcessingError,
     decode_and_verify_image,
 )
+from ml.video.ffmpeg import (
+    ALLOWED_VIDEO_EXTENSION_TO_CONTAINER,
+    ALLOWED_VIDEO_MIME_TO_CONTAINERS,
+    CONTAINER_TO_CANONICAL_MIME,
+    ProbedVideoMetadata,
+    VideoToolUnavailableError,
+    VideoValidationError,
+    probe_video_file,
+)
 
 ALLOWED_EXTENSION_TO_FORMAT: dict[str, str] = {
     ".jpg": "JPEG",
@@ -177,4 +186,109 @@ def validate_image_file(
         channels=meta.channels,
         has_exif=meta.has_exif,
         exif_orientation=meta.exif_orientation,
+    )
+
+
+@dataclass(frozen=True)
+class ValidatedVideoInfo:
+    """Validated video container and stream metadata verified via FFprobe."""
+
+    original_filename: str
+    file_extension: str
+    canonical_container: str
+    mime_type: str
+    probed: ProbedVideoMetadata
+
+
+def validate_video_precheck_metadata(
+    filename: str | None,
+    declared_mime: str | None = None,
+) -> tuple[str, str, str]:
+    """Validate safe video filename, approved container extension, and optional MIME type."""
+    safe_name = sanitize_filename(filename)
+    ext = Path(safe_name).suffix.lower()
+
+    expected_container = ALLOWED_VIDEO_EXTENSION_TO_CONTAINER.get(ext)
+    if expected_container is None:
+        raise UnsupportedMediaTypeError(
+            "Unsupported video extension. Supported formats: MP4, MOV, WebM, MKV."
+        )
+
+    if declared_mime is not None and declared_mime.strip():
+        normalized_mime = declared_mime.split(";")[0].strip().lower()
+        if normalized_mime != "application/octet-stream":
+            allowed_containers = ALLOWED_VIDEO_MIME_TO_CONTAINERS.get(normalized_mime)
+            if allowed_containers is None:
+                raise UnsupportedMediaTypeError(
+                    "Unsupported video MIME type. Supported formats: MP4, MOV, WebM, MKV."
+                )
+            if expected_container not in allowed_containers:
+                raise UnsupportedMediaTypeError(
+                    "Declared MIME type does not match the video file extension."
+                )
+
+    return safe_name, ext, expected_container
+
+
+def validate_video_file(
+    file_path: Path,
+    *,
+    original_filename: str,
+    declared_mime: str | None = None,
+    max_size_bytes: int,
+    max_duration_ms: int,
+    max_width: int,
+    max_height: int,
+    ffmpeg_override: str | None = None,
+    ffprobe_override: str | None = None,
+    timeout_seconds: int = 20,
+) -> ValidatedVideoInfo:
+    """Validate local video container, streams, duration, and resolution via FFprobe."""
+    if not file_path.is_file():
+        raise ValidationAppError("Target video file does not exist.")
+
+    safe_name, _ext, expected_container = validate_video_precheck_metadata(
+        original_filename,
+        declared_mime=declared_mime,
+    )
+
+    file_size = file_path.stat().st_size
+    if file_size <= 0:
+        raise ValidationAppError("Uploaded or referenced video file is empty.")
+    if file_size > max_size_bytes:
+        raise PayloadTooLargeError(
+            "Video file size exceeds maximum configured upload limit.",
+            details={"max_video_upload_size_bytes": max_size_bytes},
+        )
+
+    from ml.video.ffmpeg import resolve_ffmpeg_toolchain
+
+    try:
+        toolchain = resolve_ffmpeg_toolchain(
+            ffmpeg_override=ffmpeg_override,
+            ffprobe_override=ffprobe_override,
+        )
+        probed = probe_video_file(
+            file_path,
+            expected_container=expected_container,
+            max_size_bytes=max_size_bytes,
+            max_duration_ms=max_duration_ms,
+            max_width=max_width,
+            max_height=max_height,
+            toolchain=toolchain,
+            timeout_seconds=timeout_seconds,
+        )
+    except VideoToolUnavailableError as exc:
+        raise ValidationAppError(str(exc), error_code="video_tools_unavailable") from exc
+    except VideoValidationError as exc:
+        raise ValidationAppError(str(exc), error_code="invalid_video_file") from exc
+
+    canonical_ext = f".{probed.canonical_container}"
+    canonical_mime = CONTAINER_TO_CANONICAL_MIME[probed.canonical_container]
+    return ValidatedVideoInfo(
+        original_filename=safe_name,
+        file_extension=canonical_ext,
+        canonical_container=probed.canonical_container,
+        mime_type=canonical_mime,
+        probed=probed,
     )

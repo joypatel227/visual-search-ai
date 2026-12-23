@@ -185,6 +185,42 @@ class InferenceExecutionError(AppError):
         )
 
 
+class VectorBackendUnavailableError(AppError):
+    """Raised when a requested vector search backend (e.g. FAISS) is unavailable."""
+
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            error_code="vector_backend_unavailable",
+            details=details,
+        )
+
+
+class IndexNotReadyError(AppError):
+    """Raised when a vector index is unbuilt, failed, or otherwise unavailable for search."""
+
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_409_CONFLICT,
+            error_code="index_not_ready",
+            details=details,
+        )
+
+
+class IndexCorruptionError(AppError):
+    """Raised when serialized vector index artifacts fail checksum or structural checks."""
+
+    def __init__(self, message: str, *, details: Any = None) -> None:
+        super().__init__(
+            message,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            error_code="index_corrupted",
+            details=details,
+        )
+
+
 def _resolve_request_id(request: Request) -> str:
     state_id = getattr(request.state, "request_id", None)
     if isinstance(state_id, str) and state_id:

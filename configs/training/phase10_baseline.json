@@ -1,0 +1,73 @@
+{
+  "config_version": "0.10.0",
+  "random_seed": 42,
+  "base_model_identifier": "openai/clip-vit-base-patch32",
+  "base_model_revision": "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+  "readiness_targets": {
+    "min_unique_images": 100,
+    "recommended_max_images": 300,
+    "min_verified_queries": 100,
+    "recommended_max_queries": 200,
+    "min_val_queries": 20,
+    "min_test_queries": 20,
+    "min_hard_negative_links": 20,
+    "min_ram_avail_gib_projection": 0.40,
+    "min_ram_avail_gib_lora": 2.00,
+    "min_disk_d_avail_gib": 1.00,
+    "min_disk_c_avail_gib": 0.50,
+    "require_unseen_media_split": true,
+    "require_human_verified_labels": true
+  },
+  "smoke_test": {
+    "adaptation_level": "projection",
+    "adapter_type": "residual",
+    "embedding_dim": 512,
+    "epochs": 4,
+    "batch_size": 4,
+    "gradient_accumulation_steps": 2,
+    "learning_rate": 0.005,
+    "weight_decay": 0.01,
+    "temperature": 0.07,
+    "anchor_reg_weight": 0.10,
+    "residual_alpha_init": 0.25,
+    "retain_last_k_checkpoints": 2
+  },
+  "projection_defaults": {
+    "embedding_dim": 512,
+    "shared_modality_head": true,
+    "residual_alpha_init": 0.20,
+    "mlp_hidden_dim": 512,
+    "dropout": 0.05,
+    "epochs": 12,
+    "batch_size": 16,
+    "learning_rate": 0.0005,
+    "weight_decay": 0.01,
+    "warmup_fraction": 0.1,
+    "scheduler": "cosine",
+    "early_stopping_patience": 3,
+    "grad_clip_norm": 1.0,
+    "temperature": 0.07,
+    "anchor_reg_weight": 0.15
+  },
+  "lora_defaults": {
+    "rank": 4,
+    "alpha": 8.0,
+    "dropout": 0.05,
+    "target_modules": ["q_proj", "v_proj"],
+    "requires_cuda_or_sufficient_ram": true,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.01,
+    "batch_size": 4,
+    "gradient_accumulation_steps": 4
+  },
+  "promotion_policy": {
+    "min_val_mrr_delta": 0.015,
+    "min_test_mrr_delta": 0.005,
+    "max_category_mrr_regression": 0.05,
+    "max_nomatch_fpr_increase": 0.05,
+    "max_latency_multiplier": 1.35,
+    "max_extra_rss_mb": 250.0,
+    "require_index_compatibility": true
+  }
+}
+

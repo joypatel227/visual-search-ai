@@ -51,6 +51,8 @@ storage/indexes/*
 !storage/indexes/.gitkeep
 storage/experiments/*
 !storage/experiments/.gitkeep
+storage/checkpoints/*
+!storage/checkpoints/.gitkeep
 storage/logs/*
 !storage/logs/.gitkeep
 mlruns/

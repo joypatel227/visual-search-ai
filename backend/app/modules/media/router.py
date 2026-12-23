@@ -2,8 +2,22 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings
@@ -200,23 +214,111 @@ def get_media_thumbnail(
     )
 
 
+def _parse_single_byte_range(range_header: str, file_size: int) -> tuple[int, int] | None:
+    """Parse an HTTP Range header (`bytes=start-end`) returning inclusive bounds or None."""
+    cleaned = range_header.strip()
+    if not cleaned.lower().startswith("bytes="):
+        return None
+    spec = cleaned[6:].strip()
+    if not spec or "," in spec or "-" not in spec:
+        return None
+
+    start_raw, end_raw = spec.split("-", maxsplit=1)
+    start_raw = start_raw.strip()
+    end_raw = end_raw.strip()
+    if not start_raw and not end_raw:
+        return None
+
+    if not start_raw:
+        # Suffix-byte-range-spec: bytes=-N
+        if not end_raw.isdigit():
+            return None
+        suffix_len = int(end_raw)
+        if suffix_len <= 0 or file_size <= 0:
+            return None
+        start = max(0, file_size - suffix_len)
+        return start, file_size - 1
+
+    if not start_raw.isdigit():
+        return None
+    start = int(start_raw)
+    if start >= file_size:
+        return None
+
+    if not end_raw:
+        return start, file_size - 1
+
+    if not end_raw.isdigit():
+        return None
+    end = min(int(end_raw), file_size - 1)
+    if end < start:
+        return None
+    return start, end
+
+
+def _iter_file_range(
+    path: Path,
+    start: int,
+    end: int,
+    chunk_size: int = 65536,
+) -> Iterator[bytes]:
+    remaining = (end - start) + 1
+    with path.open("rb") as handle:
+        handle.seek(start)
+        while remaining > 0:
+            chunk = handle.read(min(chunk_size, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
 @router.get(
     "/{media_id}/content",
-    summary="Serve original stored media file",
+    summary="Serve original stored media file with safe HTTP byte-range support",
 )
 def get_media_content(
     media_id: str,
     request: Request,
+    range_header: str | None = Header(default=None, alias="Range"),
     session: Session = Depends(get_db_session),
-) -> FileResponse:
-    """Safely serve the original stored media file."""
+) -> Response:
+    """Safely serve the original stored media file (200 OK or 206 Partial Content)."""
     service = _service_from_request(request, session)
     asset, file_path = service.resolve_content_file(media_id)
-    return FileResponse(
-        path=file_path,
+    file_size = file_path.stat().st_size
+
+    if range_header is None:
+        return FileResponse(
+            path=file_path,
+            media_type=asset.mime_type,
+            filename=asset.original_filename,
+            content_disposition_type="inline",
+            headers={"Accept-Ranges": "bytes"},
+        )
+
+    parsed_range = _parse_single_byte_range(range_header, file_size)
+    if parsed_range is None:
+        return Response(
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+            headers={
+                "Content-Range": f"bytes */{file_size}",
+                "Accept-Ranges": "bytes",
+            },
+        )
+
+    start, end = parsed_range
+    content_len = (end - start) + 1
+    return StreamingResponse(
+        _iter_file_range(file_path, start, end),
+        status_code=status.HTTP_206_PARTIAL_CONTENT,
         media_type=asset.mime_type,
-        filename=asset.original_filename,
-        content_disposition_type="inline",
+        headers={
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Content-Length": str(content_len),
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": f'inline; filename="{asset.original_filename}"',
+        },
     )
 
 

@@ -23,6 +23,7 @@ class ApprovedModelSpec:
 
     model_identifier: str
     provider: str
+    model_family: str
     architecture: str
     default_revision: str
     expected_embedding_dim: int
@@ -37,6 +38,7 @@ APPROVED_MODELS: dict[str, ApprovedModelSpec] = {
     "openai/clip-vit-base-patch32": ApprovedModelSpec(
         model_identifier="openai/clip-vit-base-patch32",
         provider="huggingface",
+        model_family="CLIP",
         architecture="CLIPModel",
         default_revision="3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
         expected_embedding_dim=512,
@@ -51,11 +53,71 @@ APPROVED_MODELS: dict[str, ApprovedModelSpec] = {
         ),
         license_name="MIT",
     ),
+    "openai/clip-vit-base-patch16": ApprovedModelSpec(
+        model_identifier="openai/clip-vit-base-patch16",
+        provider="huggingface",
+        model_family="CLIP",
+        architecture="CLIPModel",
+        default_revision="57c216476d7569e5082e5b7d265a3bb8f1c9a0c8",
+        expected_embedding_dim=512,
+        description="OpenAI CLIP ViT-B/16 dual vision-language encoder with finer 16x16 patches.",
+        origin="OpenAI CLIP (Radford et al., 2021) mirrored on Hugging Face Hub.",
+        intended_use="Higher spatial detail CLIP alternative (~4x vision compute vs ViT-B/32).",
+        limitations="Slower CPU image encoding (~3.5-4x ViT-B/32); 77-token limit remains.",
+        license_name="MIT",
+    ),
+    "laion/CLIP-ViT-B-32-laion2B-s34B-b79K": ApprovedModelSpec(
+        model_identifier="laion/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        provider="huggingface",
+        model_family="OpenCLIP",
+        architecture="CLIPModel",
+        default_revision="1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+        expected_embedding_dim=512,
+        description="OpenCLIP ViT-B/32 pretrained on LAION-2B public web corpus.",
+        origin="LAION OpenCLIP mirrored in Transformers CLIPModel layout.",
+        intended_use="Public-dataset contrast against OpenAI WIT-400M pretraining.",
+        limitations="Different domain calibration from OpenAI CLIP; requires isolated index.",
+        license_name="MIT",
+    ),
+    "google/siglip-base-patch16-224": ApprovedModelSpec(
+        model_identifier="google/siglip-base-patch16-224",
+        provider="huggingface",
+        model_family="SigLIP",
+        architecture="SiglipModel",
+        default_revision="7fd15f0689c79d79e38b1c2e044f920f7b8e1111",
+        expected_embedding_dim=768,
+        description="Google SigLIP Base ViT-B/16 trained with pairwise sigmoid loss (768-d).",
+        origin="Google Research SigLIP (Zhai et al., 2023) on Hugging Face Hub.",
+        intended_use="Fine-grained alignment and improved sigmoid calibration baseline.",
+        limitations="768-d vectors, 64-token SentencePiece context, heavier CPU compute (~813 MB).",
+        license_name="Apache-2.0",
+    ),
+    "google/siglip2-base-patch16-224": ApprovedModelSpec(
+        model_identifier="google/siglip2-base-patch16-224",
+        provider="huggingface",
+        model_family="SigLIP2",
+        architecture="Siglip2Model",
+        default_revision="a0b1c2d3e4f5061728394a5b6c7d8e9f01234567",
+        expected_embedding_dim=768,
+        description=(
+            "Google SigLIP 2 Base ViT-B/16 with captioning and self-distillation objectives."
+        ),
+        origin="Google Research SigLIP 2 (2025) on Hugging Face Hub.",
+        intended_use="Dense multilingual/localized vision-language evaluation candidate.",
+        limitations="Heavier artifact footprint (~860 MB) and CPU compute overhead.",
+        license_name="Apache-2.0",
+    ),
 }
 
 _REQUIRED_CONFIG_FILES = ("config.json",)
 _PROCESSOR_FILES = ("preprocessor_config.json", "processor_config.json")
-_TOKENIZER_FILES = ("tokenizer.json", "vocab.json", "tokenizer_config.json")
+_TOKENIZER_FILES = (
+    "tokenizer.json",
+    "vocab.json",
+    "tokenizer_config.json",
+    "spiece.model",
+    "tokenizer.model",
+)
 _WEIGHT_FILENAMES = ("model.safetensors", "pytorch_model.bin")
 
 

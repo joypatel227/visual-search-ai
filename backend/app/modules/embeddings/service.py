@@ -9,12 +9,19 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import Settings
 from backend.app.core.exceptions import NotFoundError, ValidationAppError
 from backend.app.core.storage import StoragePaths, ensure_within_directory
-from backend.app.database.models import MediaAsset, MediaEmbedding, MLModel
+from backend.app.database.models import (
+    MediaAsset,
+    MediaEmbedding,
+    MLModel,
+    VectorIndex,
+    VectorIndexEntry,
+)
 from backend.app.modules.embeddings.repository import EmbeddingRepository
 from backend.app.modules.media.repository import MediaRepository
 from ml.embeddings.math import cosine_similarity, dot_product, euclidean_distance
@@ -311,6 +318,29 @@ class EmbeddingService:
             record.processing_status = "ready"
             record.processing_error = None
             record.generated_at = datetime.now(UTC)
+            affected_indexes = list(
+                self.session.execute(
+                    select(VectorIndexEntry.index_id)
+                    .distinct()
+                    .where(VectorIndexEntry.media_embedding_id == record.id)
+                )
+                .scalars()
+                .all()
+            )
+            if affected_indexes:
+                self.session.execute(
+                    update(VectorIndexEntry)
+                    .where(VectorIndexEntry.media_embedding_id == record.id)
+                    .values(sync_state="stale")
+                )
+                self.session.execute(
+                    update(VectorIndex)
+                    .where(
+                        VectorIndex.id.in_(affected_indexes),
+                        VectorIndex.status == "ready",
+                    )
+                    .values(status="stale")
+                )
             self.session.commit()
             self.session.refresh(record)
             return record

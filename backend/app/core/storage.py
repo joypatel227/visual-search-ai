@@ -58,6 +58,7 @@ class StoragePaths:
     embeddings_dir: Path
     indexes_dir: Path
     experiments_dir: Path
+    checkpoints_dir: Path
     logs_dir: Path
 
     def required_directories(self) -> tuple[Path, ...]:
@@ -76,6 +77,7 @@ class StoragePaths:
             self.embeddings_dir,
             self.indexes_dir,
             self.experiments_dir,
+            self.checkpoints_dir,
             self.logs_dir,
         )
 
@@ -107,6 +109,7 @@ def resolve_storage_paths(settings: Settings, base_dir: Path | None = None) -> S
         embeddings_dir=resolve_path(settings.embeddings_dir, root),
         indexes_dir=resolve_path(settings.indexes_dir, root),
         experiments_dir=resolve_path(settings.experiments_dir, root),
+        checkpoints_dir=resolve_path(settings.checkpoints_dir, root),
         logs_dir=resolve_path(settings.logs_dir, root),
     )
 

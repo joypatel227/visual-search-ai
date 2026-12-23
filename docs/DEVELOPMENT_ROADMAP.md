@@ -4,16 +4,15 @@
 | ----- | ----- | ------ |
 | 01 | Local project foundation | Completed |
 | 02 | Dataset preparation and media processing | Completed |
-| 03 | Multimodal models and embedding engine | Completed (current) |
-| 04 | FAISS indexing and semantic search | Pending approval |
-| 04 | FAISS indexing and semantic search | Planned |
-| 05 | Object-level retrieval | Planned |
-| 06 | Compositional image-text retrieval | Planned |
-| 07 | Video semantic search | Planned |
-| 08 | Hybrid retrieval and re-ranking | Planned |
-| 09 | Model comparison and ML evaluation | Planned |
-| 10 | Fine-tuning experiments | Planned (hardware dependent) |
-| 11 | Backend API completion | Planned |
+| 03 | Multimodal models and embedding engine | Completed |
+| 04 | Vector indexing and semantic search | Completed |
+| 05 | Object-level retrieval | Completed |
+| 06 | Compositional image-text retrieval | Completed |
+| 07 | Video semantic search | Completed |
+| 08 | Hybrid retrieval and re-ranking | Completed |
+| 09 | Model comparison and ML evaluation | Completed |
+| 10 | Fine-tuning infrastructure & smoke verification | Infrastructure & smoke verification completed; real domain fine-tuning gated (`blocked_insufficient_data` / CPU runtime) |
+| 11 | Backend API completion | Planned (next) |
 | 12 | Professional frontend (Next.js + TypeScript) | Planned |
 | 13 | Local testing and documentation | Planned |
 
